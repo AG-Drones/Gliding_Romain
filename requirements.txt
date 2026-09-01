@@ -1,0 +1,7 @@
+jax
+jaxopt
+joblib
+matplotlib
+numpy
+scikit-learn
+scipy
