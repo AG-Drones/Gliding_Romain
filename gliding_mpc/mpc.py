@@ -51,6 +51,10 @@ class GlidingMPC:
             tol=parameters.tolerance,
             jit=True,
         )
+        # JIT the complete solver call, as in the original lift-tracking code.
+        # JAXopt's ``jit=True`` compiles its updates, but without this wrapper
+        # Python still dispatches the outer optimization loop at every MPC tick.
+        self._solve_jit = jax.jit(self._solve_impl)
 
     def initial_guess(self):
         return jnp.zeros(self.simulation.horizon_actions, dtype=jnp.float32)
@@ -69,6 +73,34 @@ class GlidingMPC:
         initial_guess = jnp.clip(
             initial_guess, self.lower_bounds, self.upper_bounds
         )
+        pulse_counts, iterations, cost = self._solve_jit(
+            initial_guess,
+            drone_state,
+            wing_state,
+            fan_duty,
+            fan_history,
+            current_time,
+            target_state,
+            wind_estimate,
+        )
+        return MPCSolution(
+            pulse_counts=pulse_counts,
+            iterations=iterations,
+            cost=cost,
+        )
+
+    def _solve_impl(
+        self,
+        initial_guess,
+        drone_state,
+        wing_state,
+        fan_duty,
+        fan_history,
+        current_time,
+        target_state,
+        wind_estimate,
+    ):
+        """Run one fully compiled bounded MPC optimization."""
         result = self._solver.run(
             init_params=initial_guess,
             bounds=(self.lower_bounds, self.upper_bounds),
@@ -80,11 +112,7 @@ class GlidingMPC:
             target_state=target_state,
             wind_estimate=wind_estimate,
         )
-        return MPCSolution(
-            pulse_counts=result.params,
-            iterations=result.state.iter_num,
-            cost=result.state.value,
-        )
+        return result.params, result.state.iter_num, result.state.value
 
     @staticmethod
     def shift_warm_start(pulse_counts, intervals=1):
