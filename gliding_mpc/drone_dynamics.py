@@ -26,8 +26,8 @@ class DroneDynamics:
         air_relative_velocity = state[2:4] - wind_velocity
         speed = jnp.linalg.norm(air_relative_velocity)
         safe_speed = jnp.maximum(speed, 1.0e-4)
-        tangent = air_relative_velocity / safe_speed
-        normal = jnp.stack([-tangent[1], tangent[0]])
+        tangent = air_relative_velocity / safe_speed  # drag direction
+        normal = jnp.stack([-tangent[1], tangent[0]]) # lift direction
         return speed, tangent, normal
 
     def step(self, state, lift_n, drag_n, wind_velocity):

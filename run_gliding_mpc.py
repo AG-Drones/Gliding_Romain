@@ -28,7 +28,7 @@ jax.config.update("jax_enable_x64", False)
 
 
 DEFAULT_REPOSITORY = Path(
-    r"C:\Users\poletti\VKI_VARIABLE_PITCH_AIRFOIL_main\VKI_VARIABLE_PITCH_AIRFOIL"
+    r"./"
 )
 
 
