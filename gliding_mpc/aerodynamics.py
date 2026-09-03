@@ -62,8 +62,8 @@ class AerodynamicModel:
     def from_repository(
         cls,
         repository_root,
-        weight_calibration=33,
-        polar_calibration=33,
+        weight_calibration=37,
+        polar_calibration=37,
         repeats=2,
     ):
         """Load the same calibrated experimental polar as the original script."""
@@ -78,12 +78,12 @@ class AerodynamicModel:
 
         weight_directory = (
             repository_root
-            / "Post processing"
+            / "calibration_data"
             / "weight_output"
             / f"CALIBRATION_{weight_calibration}"
         )
         polar_directory = (
-            repository_root / "DIOGENIS" / f"polar_{polar_calibration}"
+            repository_root / "calibration_data" / f"polar_{polar_calibration}"
         )
 
         ridge_model = joblib.load(weight_directory / "ridge_model.joblib")
@@ -93,7 +93,7 @@ class AerodynamicModel:
             "scaler": scaler,
             "basis_type": "lc",
         }
-        duty_with_zero = [0, 30, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50]
+        duty_with_zero = [0, 30, 35, 40, 45, 50]
         duty_grid = np.asarray(duty_with_zero[1:], dtype=np.float64)
 
         pitch_list, _, force_list, lift_zero, drag_zero = loadPolarData(

@@ -13,7 +13,7 @@ class WingActuatorDynamics:
     simulation: SimulationParameters
 
     @staticmethod
-    def initial_state():
+    def initial_state(wing_state):
         """Return [wing angle, wing angular rate, motor angle]."""
         return jnp.zeros(3, dtype=jnp.float32)
 

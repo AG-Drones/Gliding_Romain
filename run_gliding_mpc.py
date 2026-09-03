@@ -25,6 +25,7 @@ from gliding_mpc import (
 
 
 jax.config.update("jax_enable_x64", False)
+#jax.config.update("jax_disable_jit", True)
 
 
 DEFAULT_REPOSITORY = Path(
@@ -66,12 +67,17 @@ def run_simulation(repository, use_synthetic_polar=False):
     simulation, drone, wing, fan, aerodynamics, controller = build_models(
         repository, use_synthetic_polar
     )
-    target = TargetState(x_m=40.0)
+    target = TargetState(x_m=15.0)
     target_state = jnp.asarray(target.as_tuple(), dtype=jnp.float32)
     drone_state = drone.initial_state(
-        x_m=0.0, height_m=10.0, vx_m_s=8.0, vertical_velocity_m_s=-0.3
+        x_m=0.0, height_m=10.0, vx_m_s=8.0, vertical_velocity_m_s=0
     )
-    wing_state = wing.initial_state()
+    
+    wing_state = jnp.zeros(3, dtype=jnp.float32)
+    wing_state = wing_state.at[0].set(jnp.deg2rad(15))
+    wing_state = wing_state.at[-1].set(jnp.deg2rad(15))
+    #wing_state = wing.initial_state()
+
     initial_speed, _, _ = drone.relative_flow(
         drone_state, wind_field(drone_state, 0.0)
     )
@@ -96,8 +102,10 @@ def run_simulation(repository, use_synthetic_polar=False):
     number_of_steps = int(round(simulation.final_time_s / simulation.model_dt_s))
     start = time.time()
     for model_step in range(number_of_steps):
+        print(model_step,'/',number_of_steps)
         current_time = model_step * simulation.model_dt_s
         if model_step % simulation.control_stride == 0:
+            start_time_mpc = time.time()
             solution = controller.solve(
                 initial_guess=pulse_guess,
                 drone_state=drone_state,
@@ -108,6 +116,7 @@ def run_simulation(repository, use_synthetic_polar=False):
                 target_state=target_state,
                 wind_estimate=wind_estimate,
             )
+            print('MPC dt',time.time() - start_time_mpc)
             pending_pulses = int(
                 np.clip(
                     np.round(float(solution.pulse_counts[0])),
@@ -118,7 +127,7 @@ def run_simulation(repository, use_synthetic_polar=False):
             pulse_guess = controller.shift_warm_start(solution.pulse_counts)
             history["mpc_cost"].append(float(solution.cost))
 
-        applied_pulse = int(np.clip(pending_pulses, -1, 1))
+        applied_pulse = int(np.clip(pending_pulses, -1, 1)) #
         pending_pulses -= applied_pulse
         wing_state = wing.step(wing_state, applied_pulse)
         actual_wind = wind_field(drone_state, current_time)
