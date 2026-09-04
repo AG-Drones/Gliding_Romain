@@ -10,6 +10,7 @@ from .actuators import FanArrayDynamics, WingActuatorDynamics
 from .aerodynamics import AerodynamicModel
 from .config import MPCParameters, MPCWeights, SimulationParameters
 from .drone_dynamics import DroneDynamics
+from .scenarios import ObstacleCourse
 
 
 @dataclass(frozen=True)
@@ -20,7 +21,7 @@ class MPCSolution:
 
 
 class GlidingMPC:
-    """MPC over wing pulse counts; fan duty follows predicted relative speed."""
+    """Wing-pulse MPC for landing (default) or a spatial obstacle course."""
 
     def __init__(
         self,
@@ -31,6 +32,8 @@ class GlidingMPC:
         simulation: SimulationParameters,
         parameters: MPCParameters,
         weights: MPCWeights,
+        course: ObstacleCourse | None = None,
+        fixed_fan_duty_percent: float | None = None,
     ):
         self.drone = drone
         self.wing = wing
@@ -39,6 +42,13 @@ class GlidingMPC:
         self.simulation = simulation
         self.parameters = parameters
         self.weights = weights
+        self.course = course
+        self.fixed_fan_duty_percent = fixed_fan_duty_percent
+        if fixed_fan_duty_percent is not None and not (
+            fan.parameters.minimum_duty_percent <= fixed_fan_duty_percent
+            <= fan.parameters.maximum_duty_percent
+        ):
+            raise ValueError("Fixed fan duty must lie within the calibrated fan limits")
         self.lower_bounds = jnp.full(
             (simulation.horizon_actions,), parameters.minimum_pulse_count
         )
@@ -58,6 +68,19 @@ class GlidingMPC:
 
     def initial_guess(self):
         return jnp.zeros(self.simulation.horizon_actions, dtype=jnp.float32)
+
+    def advance_model(self, drone_state, wing_state, fan_duty, fan_history,
+                      motor_pulse, wind_velocity):
+        """Shared plant/prediction step; keep fan and angle conventions identical."""
+        wing_next = self.wing.step(wing_state, motor_pulse)
+        speed, _, _ = self.drone.relative_flow(drone_state, wind_velocity)
+        fan_command = (self.fan.duty_from_airspeed(speed)
+                       if self.fixed_fan_duty_percent is None
+                       else jnp.asarray(self.fixed_fan_duty_percent))
+        duty_next, history_next = self.fan.step(fan_command, fan_duty, fan_history)
+        lift, drag = self.aerodynamics.forces(duty_next, wing_next[0])
+        drone_next = self.drone.step(drone_state, lift, drag, wind_velocity)
+        return drone_next, wing_next, duty_next, history_next, lift, drag
 
     def solve(
         self,
@@ -154,27 +177,24 @@ class GlidingMPC:
             motor_pulse = jnp.clip(pending_pulses, -1.0, 1.0)
             pending_pulses_next = pending_pulses - motor_pulse
 
-            wing_state_next = self.wing.step(wing_state, motor_pulse)
-            relative_speed, tangent, normal = self.drone.relative_flow( # faced by the wing
-                drone_state, wind_estimate
-            ) # drone_state
-            fan_command = self.fan.duty_from_airspeed(relative_speed)
-            fan_duty_next, fan_history_next = self.fan.step(
-                fan_command, fan_duty, fan_history
+            (drone_state_next, wing_state_next, fan_duty_next,
+             fan_history_next, _, _) = self.advance_model(
+                drone_state, wing_state, fan_duty, fan_history, motor_pulse, wind_estimate
             )
-            lift_n, drag_n = self.aerodynamics.forces(
-                fan_duty_next, wing_state_next[0]
-            )
-            drone_state_next = self.drone.step(
-                drone_state, lift_n, drag_n, wind_estimate
-            )
-
-            stage_cost = self._stage_cost(
-                drone_state_next,
-                wing_state_next[0],
-                relative_speed,
-                target_state,
-            )
+            if self.course is None:
+                relative_speed, _, _ = self.drone.relative_flow(drone_state, wind_estimate)
+                stage_cost = self._stage_cost(
+                    drone_state_next, wing_state_next[0], relative_speed, target_state
+                )
+            else:
+                _, tangent, _ = self.drone.relative_flow(drone_state_next, wind_estimate)
+                gamma = jnp.arctan2(tangent[1], tangent[0])
+                stage_cost = (
+                    self.course.tracking_cost(drone_state_next)
+                    + self.course.safety_cost(drone_state_next, wing_state_next[0], gamma,
+                                              self.wing.parameters.maximum_alpha_rad)
+                    + self.weights.alpha * wing_state_next[0]**2
+                )
             carry_next = (
                 drone_state_next,
                 wing_state_next,
@@ -234,6 +254,9 @@ class GlidingMPC:
         )
 
     def _terminal_cost(self, drone_state, target_state):
+        if self.course is not None:
+            # The horizon endpoint tracks the local route, not the distant finish.
+            return self.course.terminal_weight * self.course.tracking_cost(drone_state)
         w = self.weights
         position_error = (
             drone_state[0:2] - target_state[0:2]

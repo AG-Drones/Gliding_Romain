@@ -1,165 +1,348 @@
-"""Software-only regression checks: never import the hardware runner.
-
-DQN_gliding opens serial ports at module scope. Compile its configuration,
-helpers, replay buffer and decision bookkeeping from the AST so these exact
-paths can be checked with NumPy alone, without torch or rig drivers.
-"""
-
-import ast
-import copy
+"""Hardware-free tests for the real episode loop and stacked replay."""
+from dataclasses import replace
+import importlib.util
+import json
 from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
-
-SOURCE = Path(__file__).resolve().parents[1] / "gliding_rl" / "DQN_gliding.py"
-TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
-
-
-def assigned_names(node):
-    if not isinstance(node, ast.Assign):
-        return set()
-    return {n.id for target in node.targets for n in ast.walk(target)
-            if isinstance(n, ast.Name)}
+from gliding_rl.config import AgentConfig, ControlConfig, ExperimentConfig, ObservationConfig, RigConfig
+from gliding_rl.DQN_gliding import decode_action, prescribed_fan_duty, reward_costs, run_episode, run_experiment
+from gliding_rl.hardware import LoadCellFilter, Measurement, Rig
+from gliding_rl.observations import ObservationHistory, make_observation
+from gliding_rl.replay import ReplayBuffer, bellman_target
+from gliding_rl.results import ExperimentResults, mean_common_prefix
 
 
-def load_logic(mode=None):
-    selected = []
-    started = False
-    for original in TREE.body:
-        node = copy.deepcopy(original)
-        if "U_min" in assigned_names(node):
-            started = True
-        if isinstance(node, ast.ClassDef) and node.name == "QNetwork":
-            break
-        if not started or "DEVICE" in assigned_names(node):
-            continue
-        if mode is not None and "NB_CONTROL_ACTIONS" in assigned_names(node):
-            node.value = ast.Constant(mode)
-        selected.append(node)
-    scope = {"np": np}
-    code = ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[]))
-    exec(compile(code, str(SOURCE), "exec"), scope)
-    return scope
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def perf_counter(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
-def decision_bookkeeping():
-    """Actual reward/replay/update path, including the pitch-limit break."""
-    measurement = next(
-        node for node in ast.walk(TREE)
-        if isinstance(node, ast.If)
-        and ast.unparse(node.test) == "tcurr >= next_measurement_time"
+class FakeRig:
+    def __init__(self, clock, trajectories=None):
+        self.clock = clock
+        self.trajectories = trajectories or [[(10., 0.), (12., 0.), (14., 0.)]]
+        self.run_index = -1
+        self.commands = []
+        self.fan_commands = []
+
+    def prepare_episode(self, duty):
+        self.run_index += 1
+        self.sample_index = 0
+        self.current_fan_duty = duty
+        self.pitch = 0.0
+
+    def set_fan(self, duty):
+        self.current_fan_duty = duty
+        self.fan_commands.append(duty)
+
+    def measure(self):
+        self.clock.sleep(0.01)
+        trajectory = self.trajectories[min(self.run_index, len(self.trajectories) - 1)]
+        lift, pitch_deg = trajectory[min(self.sample_index, len(trajectory) - 1)]
+        self.sample_index += 1
+        self.pitch = np.deg2rad(pitch_deg)
+        return Measurement(lift, self.pitch, 0., self.clock.perf_counter())
+
+    def read_pitch(self):
+        return self.pitch
+
+    def move_pitch(self, direction, count):
+        self.commands.append((direction, count))
+
+
+class FakeAgent:
+    def __init__(self, action=4):
+        self.action = action
+        self.seen = []
+        self.q_values, self.target_values, self.losses = [], [], []
+
+    def act(self, observation):
+        self.seen.append(observation.copy())
+        return self.action
+
+    def snapshot(self):
+        return {"test_policy": self.action}
+
+
+def short_config(history=3, mode=1, include_fan=False):
+    return ExperimentConfig(
+        observations=ObservationConfig(history_length=history, include_fan_duty=include_fan),
+        control=ControlConfig(number_of_actions=mode),
+        agent=AgentConfig(train=False, save_weights=False),
+        duration_s=0.5, episodes=1, repetitions=1, plot_results=False,
     )
-    start = next(i for i, node in enumerate(measurement.body)
-                 if "s_value" in assigned_names(node))
-    end = next(i for i in range(start, len(measurement.body))
-               if "tcurr_prev" in assigned_names(measurement.body[i]))
-    loop = ast.For(
-        target=ast.Name(id="_decision", ctx=ast.Store()),
-        iter=ast.Tuple(elts=[ast.Constant(0)], ctx=ast.Load()),
-        body=copy.deepcopy(measurement.body[start:end + 1]),
-        orelse=[],
-    )
-    code = ast.fix_missing_locations(ast.Module(body=[loop], type_ignores=[]))
-    return compile(code, str(SOURCE), "exec")
 
 
-class PitchControlTests(unittest.TestCase):
-    def test_default_actions_cannot_change_fan_duty(self):
-        logic = load_logic()
-        self.assertEqual(logic["NB_CONTROL_ACTIONS"], 1)
-        self.assertEqual(len(logic["ACTION_TABLE"]), 7)
-        for duty in (40, 45, 50):
-            for index, action in enumerate(logic["ACTION_TABLE"]):
-                self.assertEqual(logic["decode_action"](index, duty), (*action, duty))
+class ObservationTests(unittest.TestCase):
+    def test_requested_features_and_dimensions(self):
+        cfg = ObservationConfig()
+        self.assertEqual(cfg.feature_names, ("lift_error", "reference_lift", "pitch", "pitch_rate"))
+        self.assertEqual(cfg.input_dim, 32)
+        frame = make_observation(12, 10, 0, 0, config=cfg)
+        bounds = np.array(cfg.bounds)
+        np.testing.assert_allclose(frame * (bounds[:, 1] - bounds[:, 0]) + bounds[:, 0],
+                                   [2, 10, 0, 0], atol=1e-5)
+        self.assertEqual(frame.dtype, np.float32)
 
-    def test_joint_control_can_be_restored(self):
-        logic = load_logic(2)
-        self.assertEqual(len(logic["ACTION_TABLE"]), 35)
-        duties = {logic["decode_action"](i, 45)[2] for i in range(35)}
-        self.assertEqual(duties, {40, 42, 44, 46, 48})
+    def test_fan_is_optional_and_never_adds_an_action_feature(self):
+        cfg = ObservationConfig(include_fan_duty=True, history_length=3)
+        self.assertEqual(cfg.input_dim, 15)
+        self.assertEqual(cfg.feature_names[-1], "fan_duty")
+        with self.assertRaises(ValueError):
+            make_observation(12, 10, 0, 0, config=cfg)
+        self.assertAlmostEqual(make_observation(12, 10, 0, 0, config=cfg, fan_duty=45)[-1], .5)
 
-    def test_disturbance_boundaries_and_episode_reset(self):
-        duty = load_logic()["prescribed_fan_duty"]
-        times = [0, 2.999, 3, 5.999, 6, 8.999, 9, 11.999, 12, 15, 0]
-        self.assertEqual([duty(t) for t in times],
-                         [40, 40, 45, 45, 40, 40, 50, 50, 40, 40, 40])
+    def test_padding_order_and_eviction(self):
+        for h in (1, 3, 8):
+            with self.subTest(h=h):
+                history = ObservationHistory(ObservationConfig(history_length=h))
+                outputs = [history.append(np.full(4, i, dtype=np.float32)) for i in range(h + 2)]
+                for i, output in enumerate(outputs):
+                    expected = [max(0, i - j) for j in range(h)]
+                    np.testing.assert_array_equal(output.reshape(h, 4)[:, 0], expected)
+                    self.assertEqual(output.dtype, np.float32)
 
-    def test_fan_profile_is_bounded_and_can_be_constant(self):
-        logic = load_logic()
-        logic["FAN_DISTURBANCE_PROFILE"] = ((0, -100), (1, 100))
-        self.assertEqual(logic["prescribed_fan_duty"](0), 40)
-        self.assertEqual(logic["prescribed_fan_duty"](1), 50)
-        logic["FAN_DISTURBANCE_PROFILE"] = ((0, 0),)
-        self.assertEqual(logic["prescribed_fan_duty"](9), 40)
+    def test_reset_and_copy_ownership(self):
+        history = ObservationHistory(ObservationConfig(history_length=3))
+        source = np.full(4, 1.)
+        first = history.append(source)
+        replay = ReplayBuffer(12, 4)
+        replay.add(first, 0, 0, first, False)
+        source[:] = 99
+        first[:] = 55
+        second = history.append(np.full(4, 2.))
+        np.testing.assert_array_equal(second.reshape(3, 4)[:, 0], [2, 1, 1])
+        np.testing.assert_array_equal(replay.obs[0], np.ones(12))
+        history.reset()
+        np.testing.assert_array_equal(history.append(np.full(4, 7.)), np.full(12, 7.))
 
-    def test_observation_keeps_applied_fan_command(self):
-        logic = load_logic()
-        obs = logic["make_dqn_obs"](12, 10, 45, 0, 0)
-        raw = logic["unscale_obs"](obs, logic["OBS_MIN"], logic["OBS_MAX"])
-        np.testing.assert_allclose(raw, [2, 45, 0, 0], atol=1e-6)
+    def test_invalid_history_and_replay_dimensions(self):
+        for h in (0, -1, 1.5, True):
+            with self.assertRaises(ValueError):
+                ObservationConfig(history_length=h)
+        with self.assertRaises(ValueError):
+            ObservationHistory().append(np.zeros(5))
+        with self.assertRaises(ValueError):
+            ReplayBuffer(32, 4).add(np.zeros(4), 0, 0, np.zeros(4), False)
 
-    def test_action_costs_are_symmetric_and_ignore_external_fan_changes(self):
+
+class ControlTests(unittest.TestCase):
+    def test_fan_control_remains_reversible(self):
+        for mode, size in ((1, 7), (2, 35)):
+            cfg = ControlConfig(number_of_actions=mode)
+            self.assertEqual(len(cfg.action_table), size)
+            duties = {decode_action(i, 45, cfg)[2] for i in range(size)}
+            self.assertEqual(duties, {45} if mode == 1 else {40, 42, 44, 46, 48})
+        with self.assertRaises(ValueError):
+            ControlConfig(number_of_actions=3)
+
+    def test_fan_profile_boundaries_reset_and_clipping(self):
+        cfg = ControlConfig()
+        self.assertEqual([prescribed_fan_duty(t, cfg) for t in (0, 2.99, 3, 6, 9, 12, 15, 0)],
+                         [40, 40, 45, 40, 50, 40, 40, 40])
+        cfg = replace(cfg, fan_profile=((0, -100), (1, 100)))
+        self.assertEqual([prescribed_fan_duty(t, cfg) for t in (0, 1)], [40, 50])
+
+    def test_reward_symmetry_and_external_fan_penalty(self):
         for mode in (1, 2):
-            logic = load_logic(mode)
-            cost = logic["action_change_costs"]
-            self.assertEqual(cost(0, 0), (0, 0))
-            self.assertEqual(cost(2, 10), cost(-2, -10))
-            self.assertEqual(cost(0, 10)[1], 0 if mode == 1 else logic["DDPG_W_DU"])
+            cfg = ControlConfig(number_of_actions=mode)
+            positive = reward_costs(0, 0, 2, 10, cfg)
+            self.assertEqual(positive, reward_costs(0, 0, -2, -10, cfg))
+            self.assertEqual(positive[2], 0 if mode == 1 else cfg.weight_fan_change)
+            self.assertEqual(reward_costs(0, 0, 0, 0, cfg), (0, 0, 0, 0))
 
-    def test_replay_and_reward_alignment_in_both_modes(self):
-        code = decision_bookkeeping()
-        for mode in (1, 2):
-            with self.subTest(mode=mode):
-                logic = load_logic(mode)
-                replay = logic["ReplayBuffer"](4, 1, 10)
-                logic.update(
-                    dqn_replay=replay, dqn_step=0, kk=0, tcurr=0,
-                    theta_w_curr=0, theta_soft=np.deg2rad(12), theta_max=np.deg2rad(15),
-                    L_meas_k=10, L_ref_k=10, scale_rew_error=40, Lmin=-100, Lmax=250,
-                    ABORT_IF_OOB=True, episode_aborted=False, cum_rew=0, reward_prev=0,
-                    obs_ddpg_prev=np.zeros(4), action_idx_prev=0,
-                    delta_s_prev=0, delta_U_prev=0, s_value_prev=0,
-                    U_step_ref_prev=40, U_step_ref=40,
-                )
-                for key in ("rew_1", "rew_2", "rew_3", "rew_4", "angle_list", "t_list", "L_list"):
-                    logic[key] = []
-                # First command is +5 pulses (and 40% PWM in joint mode).
-                first = logic["ACTION_TABLE"].index((1, 5) if mode == 1 else (1, 5, 40))
-                hold = logic["ACTION_TABLE"].index((0, 0) if mode == 1 else (0, 0, 40))
-                logic.update(action_idx=first, obs_ddpg=np.array([.5, 0, .5, .5]))
-                exec(code, logic)
-                self.assertEqual(replay.size, 0)
-                self.assertEqual(logic["delta_s_prev"], 1)
+    def test_terminal_target_does_not_bootstrap(self):
+        target = bellman_target(np.array([-1., -1.]), np.array([1., 0.]), np.array([100., 100.]), .99)
+        np.testing.assert_allclose(target, [-1, 98])
 
-                # An external fan step must not change reward for the first action.
-                logic.update(action_idx=hold, U_step_ref=45,
-                             obs_ddpg=np.array([.5, .5, .5, .5]))
-                exec(code, logic)
-                self.assertEqual(replay.size, 1)
-                self.assertEqual(int(replay.act[0, 0]), first)
-                self.assertAlmostEqual(float(replay.rew[0, 0]), -logic["DDPG_W_DS"] / 4)
-                self.assertEqual(logic["rew_3"][-1], 0)
-                self.assertEqual(logic["U_step_ref"], 45 if mode == 1 else 40)
 
-                # Stop at the CURRENT angle limit and store a terminal transition.
-                logic.update(theta_w_curr=np.deg2rad(16),
-                             obs_ddpg=np.array([.5, .5, 1.1, .5]))
-                exec(code, logic)
-                self.assertEqual(replay.size, 2)
-                self.assertEqual(float(replay.done[1, 0]), 1)
-                self.assertTrue(logic["episode_aborted"])
+class EpisodeTests(unittest.TestCase):
+    def test_policy_and_replay_receive_aligned_stacks(self):
+        for h in (1, 3, 8):
+            for mode in (1, 2):
+                with self.subTest(h=h, mode=mode):
+                    cfg = short_config(h, mode, include_fan=mode == 2)
+                    clock = FakeClock()
+                    rig, agent = FakeRig(clock), FakeAgent(action=4 if mode == 1 else 20)
+                    replay = ReplayBuffer(cfg.observations.input_dim, 20)
+                    log = run_episode(rig, agent, replay, lambda t: 10., cfg, clock=clock)
+                    self.assertEqual(len(log.actions), 2)
+                    self.assertEqual(replay.size, 2)
+                    for i in range(replay.size):
+                        np.testing.assert_array_equal(replay.obs[i], agent.seen[i])
+                        np.testing.assert_array_equal(replay.next_obs[i], log.observations[i + 1])
+                    self.assertEqual(replay.obs.shape[1], h * cfg.observations.frame_dim)
+                    # Last transition at the duration cutoff has a real final observation.
+                    self.assertEqual(replay.done[1, 0], 0)
+                    expected_pitch_cost = cfg.control.weight_pitch_change / 4
+                    self.assertAlmostEqual(log.costs[1][1], expected_pitch_cost)
+                    self.assertEqual(log.costs[2][1], 0)
 
-    def test_terminal_target_has_no_future_value(self):
-        target = next(node for node in ast.walk(TREE)
-                      if "target" in assigned_names(node))
-        expression = compile(ast.Expression(target.value), str(SOURCE), "eval")
-        result = eval(expression, dict(
-            rew=np.array([[-1.], [-1.]]), done=np.array([[1.], [0.]]),
-            DQN_GAMMA=.99, next_q_max=np.array([[100.], [100.]]),
-        ))
-        np.testing.assert_allclose(result, [[-1.], [98.]])
+    def test_every_episode_and_repetition_resets_history(self):
+        cfg = replace(short_config(), episodes=2, repetitions=2)
+        clock, agent, results = FakeClock(), FakeAgent(), ExperimentResults()
+        trajectories = [[(base, 0.), (base + 1, 0.), (base + 2, 0.)] for base in (10, 30, 50, 70)]
+        replay = run_experiment(FakeRig(clock, trajectories), agent, lambda t: 10., cfg, results, clock=clock)
+        self.assertEqual(replay.size, 8)
+        for episode in results.episodes:
+            self.assertEqual(episode[0].actions, episode[1].actions)
+            for run in episode:
+                first = run.observations[0].reshape(3, 4)
+                np.testing.assert_array_equal(first, np.repeat(first[:1], 3, axis=0))
+        self.assertEqual(len(agent.seen), 4)  # Repetitions replay actions, not inference
+
+    def test_current_pitch_stops_even_with_safe_frames_in_history(self):
+        cfg, clock, agent = short_config(), FakeClock(), FakeAgent()
+        rig = FakeRig(clock, [[(10, 0), (10, 16), (10, 0)]])
+        replay = ReplayBuffer(cfg.observations.input_dim, 10)
+        log = run_episode(rig, agent, replay, lambda t: 10., cfg, clock=clock)
+        self.assertTrue(log.aborted)
+        self.assertEqual(len(log.actions), 1)
+        self.assertEqual(replay.size, 1)
+        self.assertEqual(replay.done[0, 0], 1)
+        latest, older = replay.next_obs[0].reshape(3, 4)[:2]
+        self.assertGreater(latest[2], 1)
+        self.assertLess(older[2], 1)
+
+    def test_invalid_sample_does_not_pollute_history_or_link_a_transition(self):
+        cfg, clock, agent = short_config(), FakeClock(), FakeAgent()
+        rig = FakeRig(clock, [[(10, 0), (float("nan"), 0), (20, 0)]])
+        replay = ReplayBuffer(cfg.observations.input_dim, 10)
+        log = run_episode(rig, agent, replay, lambda t: 10., cfg, clock=clock)
+        self.assertEqual(replay.size, 0)
+        last = log.observations[-1].reshape(3, 4)
+        np.testing.assert_array_equal(last, np.repeat(last[:1], 3, axis=0))
+
+    def test_invalid_repetition_cannot_run_forever(self):
+        cfg, clock, agent = short_config(), FakeClock(), FakeAgent()
+        rig = FakeRig(clock, [[(float("nan"), 0)]])
+        replay = ReplayBuffer(cfg.observations.input_dim, 10)
+        log = run_episode(rig, agent, replay, lambda t: 10., cfg,
+                          replay_actions=[4, 4, 4], clock=clock)
+        self.assertTrue(log.aborted)
+        self.assertLess(clock.now, 1.0)
+        self.assertEqual(replay.size, 0)
+
+    def test_prescribed_fan_is_applied_independently_of_policy(self):
+        cfg = short_config(include_fan=True)
+        cfg = replace(cfg, control=replace(cfg.control, fan_profile=((0., 0.), (.1, 5.), (.3, 10.))))
+        clock, agent = FakeClock(), FakeAgent()
+        rig = FakeRig(clock)
+        replay = ReplayBuffer(cfg.observations.input_dim, 10)
+        log = run_episode(rig, agent, replay, lambda t: 10., cfg, clock=clock)
+        self.assertIn(45, rig.fan_commands)
+        self.assertIn(50, rig.fan_commands)
+        np.testing.assert_allclose([obs[4] for obs in log.observations], [0., .5, 1.])
+        self.assertTrue(all(costs[2] == 0 for costs in log.costs))
+
+    def test_results_save_partial_and_empty_runs(self):
+        cfg, agent, results = short_config(), FakeAgent(), ExperimentResults()
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = replace(cfg, output_folder=directory)
+            results.save(cfg, agent)
+            results.new_episode()
+            run = results.new_run()
+            run.times.append(.1)
+            run.lift.append(10)
+            results.save(cfg, agent)
+            metadata = json.loads((Path(directory) / "config_RL.json").read_text())
+            self.assertEqual(metadata["observations"]["history_length"], 3)
+            self.assertEqual(metadata["observation_order"], "newest_first")
+            self.assertTrue((Path(directory) / "observations_RL.npy").exists())
+
+    def test_load_cell_filter_preserves_input_and_replaces_outlier(self):
+        filtering = LoadCellFilter()
+        normal = np.full((5, 8), 100.)
+        filtering.apply(normal)
+        sample = normal.copy()
+        sample[0, 0] = 1e6
+        sample[0, 3] = -100
+        filtered = filtering.apply(sample)
+        self.assertEqual(sample[0, 0], 1e6)
+        self.assertEqual(filtered[0, 0], 100)
+        self.assertEqual(filtered[0, 3], -100)
+
+    def test_repeated_run_summaries_accept_different_lengths(self):
+        np.testing.assert_allclose(mean_common_prefix([[1, 2, 3], [3, 4]]), [2, 3])
+
+
+class HardwareAdapterTests(unittest.TestCase):
+    def test_acquisition_keeps_channels_sign_and_no_flow_correction(self):
+        rig = Rig(RigConfig())
+        rig.encoder_serial = object()
+        rig.encoder = SimpleNamespace(get_positionDegree=Mock(side_effect=[30., 31.]))
+        rig.motor = SimpleNamespace(substract_zeroPitch=lambda angle, zero: angle - zero)
+        rig.zero_pitch = 20.
+        rig.cells = [SimpleNamespace(get_raw_data=Mock(return_value=np.full(5, i + 100.)))
+                     for i in range(8)]
+        rig.pool = SimpleNamespace(map=lambda function, cells: map(function, cells))
+        rig.utils = SimpleNamespace(rawToForce=Mock(return_value=np.full((2, 5), 100.)))
+        rig.ridge, rig.scaler = object(), object()
+        rig.lift_no_flow = lambda angle: 20.
+        with patch("gliding_rl.hardware.time.perf_counter", side_effect=[1., 2.]):
+            first, second = rig.measure(), rig.measure()
+        self.assertAlmostEqual(first.lift, 80.)
+        self.assertAlmostEqual(first.pitch, np.deg2rad(10))
+        self.assertAlmostEqual(second.pitch_rate, np.deg2rad(.3))
+        converted = rig.utils.rawToForce.call_args.args[0]
+        self.assertEqual(converted.shape, (8, 5))
+        np.testing.assert_allclose(converted[:, 0], np.arange(100, 108))
+        for cell in rig.cells:
+            cell.get_raw_data.assert_called_with(times=5)
+
+    def test_motor_sign_and_cleanup_after_fan_stop_error(self):
+        rig = Rig(RigConfig())
+        rig.encoder_serial, rig.fan_serial = Mock(), Mock()
+        rig.motor = SimpleNamespace(moveOneStepWait_arduino=Mock())
+        rig.move_pitch(1, 5)
+        self.assertEqual(rig.motor.moveOneStepWait_arduino.call_count, 5)
+        rig.motor.moveOneStepWait_arduino.assert_called_with(rig.encoder_serial, -1)
+        rig.fans = SimpleNamespace(stop_smoothfan=Mock(side_effect=RuntimeError("test failure")), stop_fan=Mock())
+        rig.pool = Mock()
+        rig.balance = SimpleNamespace(GPIO=SimpleNamespace(cleanup=Mock()))
+        with patch("builtins.print"):
+            rig.close()
+        rig.fans.stop_fan.assert_called_once_with(rig.fan_serial)
+        rig.pool.shutdown.assert_called_once_with(wait=True)
+        rig.encoder_serial.close.assert_called_once()
+        rig.fan_serial.close.assert_called_once()
+        rig.balance.GPIO.cleanup.assert_called_once()
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is not installed")
+class AgentTests(unittest.TestCase):
+    def test_network_training_and_checkpoint_metadata(self):
+        from gliding_rl.agent import DQNAgent
+        for h in (1, 8):
+            obs_cfg = ObservationConfig(history_length=h)
+            control = ControlConfig()
+            cfg = AgentConfig(batch_size=4)
+            agent = DQNAgent(obs_cfg, control.action_table, cfg, device="cpu")
+            replay = ReplayBuffer(obs_cfg.input_dim, 8)
+            for i in range(8):
+                replay.add(np.full(obs_cfg.input_dim, .5), i % 7, -.1,
+                           np.full(obs_cfg.input_dim, .6), i % 2)
+            self.assertTrue(np.isfinite(agent.train_step(replay)))
+            self.assertIn(agent.act(replay.obs[0]), range(7))
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "agent.pt"
+                agent.save(path)
+                agent.load(path)
+                incompatible = DQNAgent(replace(obs_cfg, history_length=h + 1), control.action_table, cfg, device="cpu")
+                with self.assertRaisesRegex(ValueError, "history"):
+                    incompatible.load(path)
 
 
 if __name__ == "__main__":

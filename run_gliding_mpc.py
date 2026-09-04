@@ -1,13 +1,13 @@
 """Example closed-loop simulation using the refactored gliding MPC."""
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 import time
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-import matplotlib.pyplot as plt
 
 from gliding_mpc import (
     AerodynamicModel,
@@ -18,6 +18,7 @@ from gliding_mpc import (
     GlidingMPC,
     MPCParameters,
     MPCWeights,
+    ObstacleCourse,
     SimulationParameters,
     TargetState,
     WingActuatorDynamics,
@@ -42,7 +43,23 @@ def wind_field(drone_state, current_time):
     return jnp.asarray([horizontal, vertical])
 
 
-def build_models(repository, use_synthetic_polar=False):
+def course_wind_field(drone_state, current_time, initial_height_m):
+    """Small disturbances; only the current sample is supplied to the course MPC."""
+    x_m, height_m = drone_state[:2]
+    return jnp.asarray([
+        0.15 * jnp.sin(0.6 * current_time + 0.1 * x_m),
+        0.08 * jnp.sin(0.8 * current_time - 0.15 * (height_m - initial_height_m)),
+    ])
+
+
+def build_models(repository, use_synthetic_polar=False, *, scenario="landing",
+                 course=None, fixed_fan_duty_percent=None):
+    if scenario not in ("landing", "obstacles"):
+        raise ValueError("scenario must be 'landing' or 'obstacles'")
+    if scenario == "landing" and course is not None:
+        raise ValueError("A course can only be supplied for the obstacle scenario")
+    if scenario == "obstacles":
+        course = course or ObstacleCourse()
     simulation = SimulationParameters()
     drone = DroneDynamics(DroneParameters(), simulation)
     wing = WingActuatorDynamics(WingParameters(), simulation)
@@ -60,29 +77,64 @@ def build_models(repository, use_synthetic_polar=False):
         simulation=simulation,
         parameters=MPCParameters(),
         weights=MPCWeights(),
+        course=course,
+        fixed_fan_duty_percent=fixed_fan_duty_percent,
     )
     return simulation, drone, wing, fan, aerodynamics, controller
 
 
-def run_simulation(repository, use_synthetic_polar=False):
+def trimmed_wing_state(aerodynamics, fan_duty, wing, drone):
+    """Start near level-flight lift instead of a large initial 15-degree transient."""
+    limit = wing.parameters.maximum_alpha_rad
+    angles = jnp.linspace(max(float(aerodynamics.alpha_grid_rad[0]), -limit),
+                          min(float(aerodynamics.alpha_grid_rad[-1]), limit), 601)
+    lifts, _ = jax.vmap(lambda alpha: aerodynamics.forces(fan_duty, alpha))(angles)
+    error = np.asarray(lifts) - drone.parameters.mass_kg * drone.parameters.gravity_m_s2
+    angles = np.asarray(angles)
+    roots = []
+    for index in range(len(angles) - 1):
+        if error[index] == 0:
+            roots.append(float(angles[index]))
+        elif error[index] * error[index + 1] < 0:
+            roots.append(float(angles[index] - error[index] * (angles[index + 1] - angles[index])
+                               / (error[index + 1] - error[index])))
+    if error[-1] == 0:
+        roots.append(float(angles[-1]))
+    if not roots:
+        raise ValueError("Cannot trim this course: weight is outside the lift range at the initial fan duty")
+    alpha = min(roots, key=abs)
+    return jnp.asarray([alpha, 0.0, alpha], dtype=jnp.float32)
+
+
+def run_simulation(repository, use_synthetic_polar=False, *, scenario="landing",
+                   course=None, fixed_fan_duty_percent=None, verbose=False):
     simulation, drone, wing, fan, aerodynamics, controller = build_models(
-        repository, use_synthetic_polar
+        repository, use_synthetic_polar, scenario=scenario, course=course,
+        fixed_fan_duty_percent=fixed_fan_duty_percent,
     )
-    target = TargetState(height_m=7, x_m=15.0)
+    course = controller.course
+    # Preserve the previous script's landing target and initial conditions.
+    target = (TargetState(height_m=7, x_m=15.0) if course is None else TargetState(
+        x_m=course.finish_x_m,
+        height_m=course.initial_height_m + course.reference_points[-1][1],
+        horizontal_speed_m_s=course.initial_speed_m_s, vertical_speed_m_s=0.0,
+    ))
     target_state = jnp.asarray(target.as_tuple(), dtype=jnp.float32)
     drone_state = drone.initial_state(
-        x_m=0.0, height_m=10.0, vx_m_s=8.0, vertical_velocity_m_s=0
+        x_m=0.0 if course is None else course.reference_points[0][0],
+        height_m=10.0 if course is None else course.initial_height_m,
+        vx_m_s=8.0 if course is None else course.initial_speed_m_s,
+        vertical_velocity_m_s=0,
     )
-    
-    wing_state = jnp.zeros(3, dtype=jnp.float32)
-    wing_state = wing_state.at[0].set(jnp.deg2rad(15))
-    wing_state = wing_state.at[-1].set(jnp.deg2rad(15))
-    #wing_state = wing.initial_state()
-
+    environment = jax.jit(wind_field if course is None else
+                         lambda state, t: course_wind_field(state, t, course.initial_height_m))
     initial_speed, _, _ = drone.relative_flow(
-        drone_state, wind_field(drone_state, 0.0)
+        drone_state, environment(drone_state, 0.0)
     )
-    fan_duty = fan.duty_from_airspeed(initial_speed)
+    fan_duty = (fan.duty_from_airspeed(initial_speed) if fixed_fan_duty_percent is None
+                else jnp.asarray(fixed_fan_duty_percent, dtype=jnp.float32))
+    wing_state = (jnp.asarray([jnp.deg2rad(15), 0.0, jnp.deg2rad(15)], dtype=jnp.float32)
+                  if course is None else trimmed_wing_state(aerodynamics, fan_duty, wing, drone))
     fan_history = fan.initial_history(fan_duty)
     pulse_guess = controller.initial_guess()
     pending_pulses = 0
@@ -98,15 +150,25 @@ def run_simulation(repository, use_synthetic_polar=False):
         "wind": [],
         "pulse": [],
         "mpc_cost": [],
-        "gamma": []
+        "gamma": [],  # degrees, retained for compatibility with the earlier script
+        "implied_pitch": [],  # alpha + air-relative gamma, degrees
+        "reference_height": [],
+        "mpc_solve_time_s": [],
+        "scenario": scenario,
+        "course": course,
+        "outcome": "time_limit",
     }
-
+    advance_model = jax.jit(controller.advance_model)
     number_of_steps = int(round(simulation.final_time_s / simulation.model_dt_s))
     start = time.time()
     for model_step in range(number_of_steps):
-        print(model_step,'/',number_of_steps)
         current_time = model_step * simulation.model_dt_s
+        actual_wind = environment(drone_state, current_time)
         if model_step % simulation.control_stride == 0:
+            if course is not None:
+                # Ideal current wind measurement + persistence prediction, not
+                # access to the future disturbance field inside the horizon.
+                wind_estimate = actual_wind
             start_time_mpc = time.time()
             solution = controller.solve(
                 initial_guess=pulse_guess,
@@ -118,7 +180,14 @@ def run_simulation(repository, use_synthetic_polar=False):
                 target_state=target_state,
                 wind_estimate=wind_estimate,
             )
-            print('MPC dt',time.time() - start_time_mpc)
+            solution.pulse_counts.block_until_ready()
+            solve_time = time.time() - start_time_mpc
+            history["mpc_solve_time_s"].append(solve_time)
+            if verbose:
+                print(f"t={current_time:.2f} s: MPC {solve_time:.3f} s")
+            if not np.isfinite(np.asarray(solution.pulse_counts)).all():
+                history["outcome"] = "solver_failure"
+                break
             pending_pulses = int(
                 np.clip(
                     np.round(float(solution.pulse_counts[0])),
@@ -129,17 +198,16 @@ def run_simulation(repository, use_synthetic_polar=False):
             pulse_guess = controller.shift_warm_start(solution.pulse_counts)
             history["mpc_cost"].append(float(solution.cost))
 
-        applied_pulse = int(np.clip(pending_pulses, -1, 1)) #
+        applied_pulse = int(np.clip(pending_pulses, -1, 1))
         pending_pulses -= applied_pulse
-        wing_state = wing.step(wing_state, applied_pulse)
-        actual_wind = wind_field(drone_state, current_time)
+        previous_state = drone_state
+        (drone_state, wing_state, fan_duty, fan_history, lift_n, drag_n) = advance_model(
+            drone_state, wing_state, fan_duty, fan_history, jnp.asarray(applied_pulse), actual_wind
+        )
         relative_speed, tangent, _ = drone.relative_flow(drone_state, actual_wind)
-        fan_command = fan.duty_from_airspeed(relative_speed)
-        fan_duty, fan_history = fan.step(fan_command, fan_duty, fan_history)
-        lift_n, drag_n = aerodynamics.forces(fan_duty, wing_state[0])
-        drone_state = drone.step(drone_state, lift_n, drag_n, actual_wind)
-
-        history["time"].append(current_time)
+        gamma = float(jnp.arctan2(tangent[1], tangent[0]))
+        alpha = float(wing_state[0])
+        history["time"].append(current_time + simulation.model_dt_s)
         history["state"].append(np.asarray(drone_state))
         history["alpha"].append(float(wing_state[0]))
         history["fan_duty"].append(float(fan_duty))
@@ -147,40 +215,91 @@ def run_simulation(repository, use_synthetic_polar=False):
         history["drag"].append(float(drag_n))
         history["wind"].append(np.asarray(actual_wind))
         history["pulse"].append(applied_pulse)
-        history["gamma"].append(np.rad2deg(np.arctan2(tangent[1], tangent[0])))
-        
-        if float(drone_state[1]) <= target.height_m:
+        history["gamma"].append(np.rad2deg(gamma))
+        history["implied_pitch"].append(np.rad2deg(alpha + gamma))
+        history["reference_height"].append(
+            target.height_m if course is None else float(course.reference(drone_state[0], drone_state[2])[0])
+        )
+        if not np.isfinite(np.asarray(drone_state)).all():
+            history["outcome"] = "nonfinite_state"
             break
+        if course is None:
+            if float(drone_state[1]) <= target.height_m:
+                history["outcome"] = "target_height_reached"
+                break
+        else:
+            outcome = course.segment_outcome(previous_state, drone_state)
+            # Actual limit violations are reported; soft costs are not guarantees.
+            if (abs(alpha) > wing.parameters.maximum_alpha_rad + 1e-4
+                    or abs(gamma) > course.maximum_flow_angle_rad + 1e-4
+                    or abs(alpha + gamma) > course.maximum_pitch_rad + 1e-4):
+                outcome = outcome if outcome in ("collision", "corridor_exit") else "angle_limit"
+            elif abs(float(drone_state[3])) > course.maximum_vertical_speed_m_s + 1e-4:
+                outcome = outcome if outcome in ("collision", "corridor_exit") else "vertical_speed_limit"
+            if outcome is not None:
+                history["outcome"] = outcome
+                break
 
     elapsed = time.time() - start
     final_state = np.asarray(drone_state)
     print(
         f"Completed {len(history['time'])} model steps in {elapsed:.2f} s. "
         f"Final position: x={final_state[0]:.2f} m, h={final_state[1]:.2f} m; "
-        f"target x={target.x_m:.2f} m."
+        f"target x={target.x_m:.2f} m. Outcome: {history['outcome']}."
     )
     return history, target
 
 
-def plot_history(history, target):
-    
-
+def plot_history(history, target, show=True):
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Circle
+    if not history["state"]:
+        raise ValueError("No trajectory was recorded")
     states = np.asarray(history["state"])
     time_values = np.asarray(history["time"])
-    fig, axes = plt.subplots(3, 1, figsize=(9, 8))
+    course = history.get("course")
+    fig, axes = plt.subplots(4, 1, figsize=(10, 11))
     axes[0].plot(states[:, 0], states[:, 1], label="glider")
     axes[0].scatter([target.x_m], [target.height_m], label="target")
+    if course is not None:
+        x_reference = jnp.linspace(course.reference_points[0][0], course.finish_x_m, 600)
+        heights, _ = jax.vmap(course.reference)(x_reference, jnp.zeros_like(x_reference))
+        axes[0].plot(x_reference, heights, "--", label="local reference")
+        axes[0].axhspan(course.minimum_height_m, course.maximum_height_m, color="skyblue", alpha=0.15)
+        axes[0].axhline(course.minimum_height_m, color="gray", linestyle=":")
+        axes[0].axhline(course.maximum_height_m, color="gray", linestyle=":")
+        for i, obstacle in enumerate(course.obstacles):
+            centre = (obstacle.x_m, course.initial_height_m + obstacle.height_offset_m)
+            axes[0].add_patch(Circle(centre, obstacle.radius_m, color="tomato",
+                                    label="obstacle" if i == 0 else None))
+            axes[0].add_patch(Circle(centre, obstacle.radius_m + course.vehicle_radius_m
+                                    + course.safety_margin_m, fill=False, color="tomato", linestyle=":"))
+        axes[0].axvline(course.finish_x_m, color="green", linestyle=":")
+        axes[0].set_ylim(course.minimum_height_m - 0.3, course.maximum_height_m + 0.3)
+    axes[0].set_title(f"{history.get('scenario', 'landing')}: {history.get('outcome', '')}")
     axes[0].set(xlabel="x (m)", ylabel="height (m)")
     axes[0].legend()
     axes[0].grid(True)
-    axes[1].plot(time_values, np.rad2deg(history["alpha"]))
-    axes[1].set(ylabel="angle of attack (deg)")
+    axes[1].plot(time_values, np.rad2deg(history["alpha"]), label="AoA (rig)")
+    axes[1].plot(time_values, history["gamma"], label="air-relative gamma")
+    axes[1].plot(time_values, history["implied_pitch"], label="implied virtual pitch")
+    axes[1].axhline(15, color="gray", linestyle=":")
+    axes[1].axhline(-15, color="gray", linestyle=":")
+    axes[1].set(ylabel="angle (deg)")
+    axes[1].legend()
     axes[1].grid(True)
-    axes[2].plot(time_values, history["fan_duty"])
-    axes[2].set(xlabel="time (s)", ylabel="fan duty (%)")
+    axes[2].plot(time_values, states[:, 2], label="horizontal speed")
+    axes[2].plot(time_values, states[:, 3], label="vertical speed")
+    axes[2].set(ylabel="speed (m/s)")
+    axes[2].legend()
     axes[2].grid(True)
+    axes[3].plot(time_values, history["fan_duty"])
+    axes[3].set(xlabel="time (s)", ylabel="fan duty (%)")
+    axes[3].grid(True)
     fig.tight_layout()
-    plt.show()
+    if show:
+        plt.show()
+    return fig
 
 
 def parse_arguments():
@@ -192,13 +311,24 @@ def parse_arguments():
         help="Use an analytic polar instead of the experimental calibration.",
     )
     parser.add_argument("--no-plot", action="store_true")
-    return parser.parse_args()
+    parser.add_argument("--scenario", choices=("landing", "obstacles"), default="landing")
+    parser.add_argument("--initial-speed", type=float, help="Override the obstacle course initial speed (m/s)")
+    parser.add_argument("--fixed-fan-duty", type=float, help="Optional fixed fan command in percent; disables speed-to-duty feedback")
+    parser.add_argument("--verbose", action="store_true", help="Print timings at MPC updates")
+    arguments = parser.parse_args()
+    if arguments.initial_speed is not None and arguments.scenario != "obstacles":
+        parser.error("--initial-speed is currently an obstacle-course option")
+    return arguments
 
 
 if __name__ == "__main__":
     arguments = parse_arguments()
+    course = ObstacleCourse() if arguments.scenario == "obstacles" else None
+    if arguments.initial_speed is not None:
+        course = replace(course, initial_speed_m_s=arguments.initial_speed)
     simulation_history, simulation_target = run_simulation(
-        arguments.repository, arguments.synthetic_polar
+        arguments.repository, arguments.synthetic_polar, scenario=arguments.scenario,
+        course=course, fixed_fan_duty_percent=arguments.fixed_fan_duty, verbose=arguments.verbose,
     )
     if not arguments.no_plot:
         plot_history(simulation_history, simulation_target)

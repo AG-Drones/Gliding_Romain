@@ -1,17 +1,75 @@
-# Pitch-only lift-tracking experiment
+# Lift tracking with observation history
 
-`DQN_gliding.py` controls the physical rig using the existing calibration,
+`DQN_gliding.py` runs the physical experiment using the existing calibration,
 load-cell acquisition, lift reference and stepper interface. It does not call
-an MPC solver. Run it in the original rig environment: its `ENCODER`,
-`STEP_MOTOR`, `LOAD_CELLS`, `FAN_ARRAY`, `FUNCTIONS` and `MPC.reference_lift`
-imports and relative calibration paths still refer to that environment.
+an MPC solver. The components are split by responsibility:
+
+| File | Responsibility |
+| --- | --- |
+| `DQN_gliding.py` | Episode loop, actions/rewards, training orchestration and entry point |
+| `config.py` | Observation, experiment, agent and hardware settings |
+| `observations.py` | Per-frame normalization, history padding and stacking |
+| `replay.py` | Complete observation transitions and Bellman target |
+| `agent.py` | Q-network, DQN updates and checkpoint loading/saving |
+| `hardware.py` | Calibration, serial ports, parallel acquisition, motor and fan commands |
+| `results.py` | Per-run logs, summaries, saving and plots |
+
+Copy the entire `gliding_rl` directory into the original rig project and run
+from that project's root, using its existing Python environment:
+
+```bash
+python -m gliding_rl.DQN_gliding
+```
+
+Direct execution with `python gliding_rl/DQN_gliding.py` also works from that
+root. The original `ENCODER`, `STEP_MOTOR`, `LOAD_CELLS`, `FAN_ARRAY`,
+`FUNCTIONS`, `MPC.UTILS.utils` and `MPC.reference_lift` modules are still needed,
+as are their calibration files. Relative data paths remain relative to the
+working directory; edit them in `RigConfig` if necessary. Importing the runner,
+observation, replay or hardware modules does not open serial ports. PyTorch is
+required only for the agent; the existing rig drivers also need their original
+dependencies (including pyserial, JAX, joblib and matplotlib).
+
+## Observation history
+
+Edit these switches at the top of `config.py` before starting a run:
+
+```python
+H = 8
+INCLUDE_FAN_DUTY = False
+NB_CONTROL_ACTIONS = 1
+```
+
+Each frame is `[lift error, reference lift, pitch, pitch rate]`. There is no
+previous motor command, pulse count or motor-angle estimate in the observation.
+`H` includes the current frame, and the input order is
+`[current frame, previous frame, ..., oldest frame]`. The default network and
+replay input dimension is `4 * H = 32`; it is derived automatically. `H = 1`
+disables history without changing any other code.
+
+History restarts independently for every episode and physical repetition.
+Until enough samples are available, the first frame is repeated to fill the
+window. Policy inputs and both sides of replay transitions use independent
+copies of the complete stack, so later measurements cannot modify stored data.
+Invalid lift/observation samples are excluded and reset history rather than
+creating transitions across a measurement gap. Pitch-limit checks use the
+current physical pitch, independently of historical frames and normalization.
+
+Set `INCLUDE_FAN_DUTY = True` to append applied fan PWM to each frame, giving
+`5 * H` network inputs. PWM is a known command, not measured airspeed. These
+observations are available with either one or two controlled actuators.
+
+Scaling bounds are in `ObservationConfig`: lift error -70 to 70, reference lift
+0 to 250 (in the calibration's lift units), pitch -15 to 15 degrees, and pitch
+rate -50 to 50 degrees/s. Optional PWM uses 40 to 50%. Values are normalized to
+these ranges without clipping excursions. Angles are supplied in radians.
 
 ## Experiment settings
 
 - `NB_CONTROL_ACTIONS = 1` is the default. The agent chooses one of seven
   signed pulse counts: `-10, -7, -5, 0, +5, +7, +10`. The existing Arduino
   direction convention is preserved.
-- Fan duty comes from `U_ref + FAN_DISTURBANCE_PROFILE`, independently of
+- Fan duty comes from `ControlConfig.fan_reference + fan_profile`, independently of
   policy actions and random exploration. The default profile is:
 
   | Episode time (s) | Fan PWM (%) |
@@ -23,24 +81,47 @@ imports and relative calibration paths still refer to that environment.
   | 12–15 | 40 |
 
   Profile entries are `(start_time_seconds, offset_percentage_points)` in
-  increasing time order. Commands are rounded and clipped to `U_min, U_max`.
+  increasing time order. Commands are rounded and clipped to `fan_min, fan_max`.
   The same profile restarts each repetition. Changes take effect on the first
   loop iteration after each threshold; blocking sensor reads or motor commands
   can delay them. Fan duty stays fixed during each load-cell acquisition.
-- For a constant-flow baseline, set `FAN_DISTURBANCE_PROFILE = ((0.0, 0.0),)`.
+- For a constant-flow baseline, set `ControlConfig.fan_profile = ((0.0, 0.0),)`
+  in the dataclass definition (or pass that value when constructing it).
 - `L_ref_jax` / `L_ref_np` continue to provide the lift reference.
 - Set `NB_CONTROL_ACTIONS = 2` to restore joint pitch/fan control. This bypasses
   the disturbance profile and restores the original 35 actions, including fan
   levels 40, 42, 44, 46 and 48%. Create a fresh agent/replay buffer when changing
   modes; checkpoints from the other mode have a different output size.
 
-The observation remains `[lift error, applied fan PWM, pitch, pitch rate]`.
-Fan PWM is a known command, not a measurement of instantaneous flow. The reward
-penalises lift error, changes in motor direction, and proximity to pitch bounds.
+The reward penalises lift error, changes in motor direction, and proximity to pitch bounds.
 The motor-direction penalty is symmetric and belongs to the action whose
 response is being measured. In pitch-only mode the fan-change penalty is zero.
 The `rew2` and `rew3` logs contain the actual weighted action-change costs.
 The fan history remains in column 1 of `ucontrol_RL.npy`.
+
+The loop acquires a final observation to close the last action's replay
+transition. A duration cutoff is treated as truncation of continuing tracking
+(it still bootstraps); a measured pitch-limit stop is terminal. Repetitions
+replay the first run's actions but measure and stack their own observations.
+
+## Checkpoints and results
+
+`AgentConfig` controls training, loading, saving and the checkpoint path. The
+default checkpoint is `dqn_checkpoint.pt`. It records both networks together
+with H, feature names, scaling and the action table. Loading rejects mismatched
+settings, even when two configurations happen to have the same input dimension.
+Old single-frame weight files are incompatible; start a fresh agent for this
+observation definition. Checkpoints contain weights, not replay or optimizer
+state. The best checkpoint is saved before training on the episode so it
+contains the policy that produced that episode's score.
+
+The original measurement/control/reward filenames are retained under
+`ExperimentConfig.output_folder`. `observations_RL.npy` additionally records the
+actual stacked inputs of the first run of each episode, and `config_RL.json`
+records the experiment settings and feature order. `dqncontrol_RL.npy` now holds
+dictionaries of network weights and metadata, rather than pickled agent objects.
+Results average repeated measurement logs over their common sample prefix;
+replay transitions always remain separate physical trajectories.
 
 ## Algorithm choice
 
@@ -68,9 +149,12 @@ target now honours terminal flags from pitch-limit stops.
 From the workspace root, with NumPy available:
 
 ```powershell
-python -m unittest discover -s tests -p test_rl_pitch_control.py -v
+python -B -m unittest discover -s tests -p test_rl_pitch_control.py -v
 ```
 
-These checks execute configuration, action decoding, reward/replay bookkeeping
-and the target expression without importing the hardware runner. They do not
-exercise PyTorch optimisation, acquisition timing or the physical rig.
+These checks import the components normally and run the real episode loop
+against a mock rig and clock. They cover H=1/3/8, feature selection, frame order,
+padding, reset between episodes/repetitions, replay alignment, fan forcing,
+pitch-limit stops, filtering and saving. The network/training/checkpoint test
+runs when PyTorch is installed and is explicitly skipped otherwise. No test
+opens a physical rig or verifies its acquisition timing.

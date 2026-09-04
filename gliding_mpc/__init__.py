@@ -13,6 +13,7 @@ from .config import (
 )
 from .drone_dynamics import DroneDynamics
 from .mpc import GlidingMPC
+from .scenarios import Obstacle, ObstacleCourse
 
 __all__ = [
     "AerodynamicModel",
@@ -23,6 +24,8 @@ __all__ = [
     "GlidingMPC",
     "MPCParameters",
     "MPCWeights",
+    "Obstacle",
+    "ObstacleCourse",
     "SimulationParameters",
     "TargetState",
     "WingActuatorDynamics",
