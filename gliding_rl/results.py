@@ -18,6 +18,8 @@ class RunLog:
     control_pitch: list = field(default_factory=list)
     controls: list = field(default_factory=list)  # direction, fan PWM
     actions: list = field(default_factory=list)
+    fan_profile: tuple = ()  # Planned (episode time, PWM offset) schedule
+    fan_gust_mode: str = ""
     cumulative_reward: float = 0.0
     aborted: bool = False
 
@@ -72,6 +74,11 @@ class ExperimentResults:
         metadata = asdict(config)
         metadata["observation_features"] = config.observations.feature_names
         metadata["observation_order"] = "newest_first"
+        metadata["episode_fan_profiles"] = [
+            {"episode_index": index, "mode": runs[0].fan_gust_mode,
+             "profile": runs[0].fan_profile}
+            for index, runs in enumerate(self.episodes) if runs
+        ]
         (folder / f"config_{config.test_name}.json").write_text(
             json.dumps(metadata, indent=2), encoding="utf-8",
         )

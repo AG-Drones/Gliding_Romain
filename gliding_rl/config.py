@@ -1,12 +1,14 @@
-"""Experiment settings. Edit the three switches below for the first trials."""
+"""Experiment settings. Edit the switches below for the first trials."""
 
 from dataclasses import dataclass, field
-from math import radians
+from math import isfinite, radians
+from typing import Optional
 
 
 H = 8                          # Number of observations, including the current one
 INCLUDE_FAN_DUTY = False        # Optional known disturbance input
 NB_CONTROL_ACTIONS = 1         # 1: pitch; 2: pitch + fan (requires a fresh agent)
+FAN_GUST_MODE = "profile"       # "profile": existing steps; "random": new gusts per episode
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,10 @@ class ControlConfig:
     fan_max: int = 50
     fan_reference: int = 40
     fan_profile: tuple = ((0., 0.), (3., 5.), (6., 0.), (9., 10.), (12., 0.))
+    fan_gust_mode: str = FAN_GUST_MODE
+    random_fan_offset_bounds: tuple = (0.0, 10.0)  # PWM percentage points above reference
+    random_fan_hold_s: tuple = (1.0, 3.0)           # Random time between command changes
+    random_fan_seed: Optional[int] = None         # Integer for reproducible episodes
     pitch_soft_limit: float = radians(12)
     pitch_limit: float = radians(15)
     hard_pitch_limit: float = radians(19)
@@ -70,6 +76,17 @@ class ControlConfig:
             raise ValueError("Fan bounds must have positive width")
         if any(a[0] >= b[0] for a, b in zip(self.fan_profile, self.fan_profile[1:])):
             raise ValueError("Fan profile times must increase strictly")
+        if self.fan_gust_mode not in ("profile", "random"):
+            raise ValueError('FAN_GUST_MODE must be "profile" or "random"')
+        low, high = self.random_fan_offset_bounds
+        if not (isfinite(low) and isfinite(high) and low <= high):
+            raise ValueError("Random fan offsets must be finite and ordered")
+        low, high = self.random_fan_hold_s
+        if not (isfinite(low) and isfinite(high) and 0 < low <= high):
+            raise ValueError("Random fan hold times must be finite, positive and ordered")
+        seed = self.random_fan_seed
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or seed < 0):
+            raise ValueError("Random fan seed must be None or a nonnegative integer")
 
     @property
     def action_table(self):

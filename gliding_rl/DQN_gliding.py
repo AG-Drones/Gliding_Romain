@@ -18,14 +18,16 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gliding_rl.config import ExperimentConfig
+from gliding_rl.gusts import make_episode_fan_profile
 from gliding_rl.observations import ObservationHistory, make_observation
 from gliding_rl.replay import ReplayBuffer
 from gliding_rl.results import ExperimentResults, RunLog
 
 
-def prescribed_fan_duty(episode_time, config):
+def prescribed_fan_duty(episode_time, config, profile=None):
+    """Evaluate a prepared schedule using the existing rounding and fan bounds."""
     offset = 0.0
-    for start, disturbance in config.fan_profile:
+    for start, disturbance in (config.fan_profile if profile is None else profile):
         if episode_time < start:
             break
         offset = disturbance
@@ -56,7 +58,7 @@ def is_exploration_episode(index, config):
 
 
 def run_episode(rig, agent, replay, reference_lift, config, *, episode_index=0,
-                replay_actions=None, log=None, clock=time):
+                replay_actions=None, fan_profile=None, log=None, clock=time):
     """One physical trajectory; each repetition gets its own history and replay.
 
     The rig and clock are injectable for tests without serial ports. Only
@@ -65,7 +67,11 @@ def run_episode(rig, agent, replay, reference_lift, config, *, episode_index=0,
     """
     log = log if log is not None else RunLog()
     control = config.control
-    initial_duty = (prescribed_fan_duty(0, control) if control.number_of_actions == 1
+    if fan_profile is None:
+        fan_profile = make_episode_fan_profile(control, config.duration_s, episode_index)
+    log.fan_profile = tuple(fan_profile)
+    log.fan_gust_mode = control.fan_gust_mode if control.number_of_actions == 1 else "policy"
+    initial_duty = (prescribed_fan_duty(0, control, fan_profile) if control.number_of_actions == 1
                     else config.rig.initial_fan_duty)
     rig.prepare_episode(initial_duty)
     history = ObservationHistory(config.observations)  # Fresh for EVERY repetition
@@ -86,7 +92,7 @@ def run_episode(rig, agent, replay, reference_lift, config, *, episode_index=0,
     while True:
         elapsed = clock.perf_counter() - start
         if control.number_of_actions == 1:
-            rig.set_fan(prescribed_fan_duty(elapsed, control))
+            rig.set_fan(prescribed_fan_duty(elapsed, control, fan_profile))
 
         if elapsed >= next_measurement:
             next_measurement += config.decision_period
@@ -170,12 +176,13 @@ def run_experiment(rig, agent, reference_lift, config, results, *, clock=time):
     best_reward = -np.inf
     for episode in range(config.episodes):
         results.new_episode()
+        fan_profile = make_episode_fan_profile(config.control, config.duration_s, episode)
         first_actions = None
         for repetition in range(config.repetitions):
             print(f"Episode {episode + 1}/{config.episodes}, repetition {repetition + 1}")
             log = results.new_run()  # Registered first so interruption preserves partial logs
             run_episode(rig, agent, replay, reference_lift, config, episode_index=episode,
-                        replay_actions=first_actions, log=log, clock=clock)
+                        replay_actions=first_actions, fan_profile=fan_profile, log=log, clock=clock)
             if first_actions is None:
                 first_actions = log.actions.copy()
         runs = results.episodes[-1]

@@ -8,6 +8,7 @@ an MPC solver. The components are split by responsibility:
 | --- | --- |
 | `DQN_gliding.py` | Episode loop, actions/rewards, training orchestration and entry point |
 | `config.py` | Observation, experiment, agent and hardware settings |
+| `gusts.py` | Fixed or randomly generated fan schedules for each episode |
 | `observations.py` | Per-frame normalization, history padding and stacking |
 | `replay.py` | Complete observation transitions and Bellman target |
 | `agent.py` | Q-network, DQN updates and checkpoint loading/saving |
@@ -69,8 +70,9 @@ these ranges without clipping excursions. Angles are supplied in radians.
 - `NB_CONTROL_ACTIONS = 1` is the default. The agent chooses one of seven
   signed pulse counts: `-10, -7, -5, 0, +5, +7, +10`. The existing Arduino
   direction convention is preserved.
-- Fan duty comes from `ControlConfig.fan_reference + fan_profile`, independently of
-  policy actions and random exploration. The default profile is:
+- With `FAN_GUST_MODE = "profile"` (the default in `config.py`), fan duty comes
+  from `ControlConfig.fan_reference + fan_profile`, independently of policy
+  actions and random exploration. The existing profile is:
 
   | Episode time (s) | Fan PWM (%) |
   | --- | --- |
@@ -85,11 +87,12 @@ these ranges without clipping excursions. Angles are supplied in radians.
   The same profile restarts each repetition. Changes take effect on the first
   loop iteration after each threshold; blocking sensor reads or motor commands
   can delay them. Fan duty stays fixed during each load-cell acquisition.
-- For a constant-flow baseline, set `ControlConfig.fan_profile = ((0.0, 0.0),)`
+- For a constant-flow baseline, keep `FAN_GUST_MODE = "profile"` and set
+  `ControlConfig.fan_profile = ((0.0, 0.0),)`
   in the dataclass definition (or pass that value when constructing it).
 - `L_ref_jax` / `L_ref_np` continue to provide the lift reference.
 - Set `NB_CONTROL_ACTIONS = 2` to restore joint pitch/fan control. This bypasses
-  the disturbance profile and restores the original 35 actions, including fan
+  both gust modes and restores the original 35 actions, including fan
   levels 40, 42, 44, 46 and 48%. Create a fresh agent/replay buffer when changing
   modes; checkpoints from the other mode have a different output size.
 
@@ -103,6 +106,39 @@ The loop acquires a final observation to close the last action's replay
 transition. A duration cutoff is treated as truncation of continuing tracking
 (it still bootstraps); a measured pitch-limit stop is terminal. Repetitions
 replay the first run's actions but measure and stack their own observations.
+
+## Random fan gusts
+
+Select the new option at the top of `config.py`:
+
+```python
+FAN_GUST_MODE = "random"  # Change back to "profile" for the existing step sequence
+```
+
+Random mode generates a piecewise-constant fan command schedule once per episode.
+It starts at `fan_reference`, waits a random interval, then samples a random
+offset and holds it for another random interval. Both draws use uniform
+distributions. These settings are in `ControlConfig`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `random_fan_offset_bounds` | `(0.0, 10.0)` | Offset from `fan_reference`, in PWM percentage points |
+| `random_fan_hold_s` | `(1.0, 3.0)` | Initial waiting time and subsequent hold durations, in seconds |
+| `random_fan_seed` | `None` | Fresh randomness each experiment; use an integer to reproduce a sequence |
+
+With the defaults, commands range from 40 to 50% PWM. Commands are rounded to
+integer PWM and clipped to `fan_min, fan_max`; consecutive draws can therefore
+give the same duty. To allow positive and negative offsets, choose a suitable
+reference within those bounds and change the offset range, for example 45%
+with `(-5.0, 5.0)`.
+
+Every episode gets a new realization, while repetitions within that episode
+share the same schedule. An integer seed reproduces the sequence of distinct
+episode schedules, independently of policy exploration and early stops. The
+schedule uses its own random-number generator and is never resampled by the
+control loop. After the scheduled episode duration, its last value is held if
+a repetition needs extra time to finish. Sensor and motor blocking can delay
+when scheduled changes are actually applied, as with the fixed profile.
 
 ## Checkpoints and results
 
@@ -118,7 +154,10 @@ contains the policy that produced that episode's score.
 The original measurement/control/reward filenames are retained under
 `ExperimentConfig.output_folder`. `observations_RL.npy` additionally records the
 actual stacked inputs of the first run of each episode, and `config_RL.json`
-records the experiment settings and feature order. `dqncontrol_RL.npy` now holds
+records the experiment settings, feature order and the generated schedule for
+each episode under `episode_fan_profiles` (times in seconds, offsets in PWM
+percentage points). This also preserves random schedules when no seed was set.
+Applied fan duty remains logged in `ucontrol_RL.npy`. `dqncontrol_RL.npy` now holds
 dictionaries of network weights and metadata, rather than pickled agent objects.
 Results average repeated measurement logs over their common sample prefix;
 replay transitions always remain separate physical trajectories.
@@ -154,7 +193,8 @@ python -B -m unittest discover -s tests -p test_rl_pitch_control.py -v
 
 These checks import the components normally and run the real episode loop
 against a mock rig and clock. They cover H=1/3/8, feature selection, frame order,
-padding, reset between episodes/repetitions, replay alignment, fan forcing,
+padding, reset between episodes/repetitions, replay alignment, both gust modes,
+random-seed reproducibility, sharing gusts between repetitions, fan bounds,
 pitch-limit stops, filtering and saving. The network/training/checkpoint test
 runs when PyTorch is installed and is explicitly skipped otherwise. No test
 opens a physical rig or verifies its acquisition timing.

@@ -13,6 +13,7 @@ import numpy as np
 from gliding_rl.config import AgentConfig, ControlConfig, ExperimentConfig, ObservationConfig, RigConfig
 from gliding_rl.DQN_gliding import decode_action, prescribed_fan_duty, reward_costs, run_episode, run_experiment
 from gliding_rl.hardware import LoadCellFilter, Measurement, Rig
+from gliding_rl.gusts import make_episode_fan_profile
 from gliding_rl.observations import ObservationHistory, make_observation
 from gliding_rl.replay import ReplayBuffer, bellman_target
 from gliding_rl.results import ExperimentResults, mean_common_prefix
@@ -166,6 +167,92 @@ class ControlTests(unittest.TestCase):
     def test_terminal_target_does_not_bootstrap(self):
         target = bellman_target(np.array([-1., -1.]), np.array([1., 0.]), np.array([100., 100.]), .99)
         np.testing.assert_allclose(target, [-1, 98])
+
+
+class GustTests(unittest.TestCase):
+    def test_existing_profile_remains_the_default(self):
+        cfg = ControlConfig()
+        self.assertEqual(cfg.fan_gust_mode, "profile")
+        self.assertEqual(make_episode_fan_profile(cfg, 15, 0), cfg.fan_profile)
+        self.assertEqual(make_episode_fan_profile(cfg, 15, 1), cfg.fan_profile)
+
+    def test_random_schedule_is_repeatable_by_seed_and_varies_by_episode(self):
+        cfg = ControlConfig(fan_gust_mode="random", random_fan_seed=123)
+        first = make_episode_fan_profile(cfg, 15, 0)
+        second = make_episode_fan_profile(cfg, 15, 1)
+        self.assertEqual(first, make_episode_fan_profile(cfg, 15, 0))
+        self.assertNotEqual(first, second)
+        self.assertEqual(first[0], (0., 0.))
+        for (previous_time, _), (current_time, offset) in zip(first, first[1:]):
+            self.assertGreaterEqual(current_time - previous_time, 1.0)
+            self.assertLessEqual(current_time - previous_time, 3.0)
+            self.assertLess(current_time, 15)
+            self.assertTrue(0 <= offset <= 10)
+
+    def test_seedless_random_mode_and_policy_rng_are_independent(self):
+        cfg = ControlConfig(fan_gust_mode="random", random_fan_seed=None)
+        state = np.random.get_state()
+        make_episode_fan_profile(cfg, 15, 0)
+        after = np.random.get_state()
+        self.assertEqual(state[0], after[0])
+        np.testing.assert_array_equal(state[1], after[1])
+        self.assertEqual(state[2:], after[2:])
+
+    def test_random_commands_are_clipped_and_last_value_is_held(self):
+        cfg = ControlConfig(fan_gust_mode="random", random_fan_seed=5,
+                            random_fan_offset_bounds=(-100., 100.))
+        profile = make_episode_fan_profile(cfg, 15)
+        for timestamp in np.linspace(0, 20, 100):
+            duty = prescribed_fan_duty(timestamp, cfg, profile)
+            self.assertIsInstance(duty, int)
+            self.assertTrue(cfg.fan_min <= duty <= cfg.fan_max)
+            self.assertEqual(duty, prescribed_fan_duty(timestamp, cfg, profile))
+        self.assertEqual(prescribed_fan_duty(20, cfg, profile),
+                         prescribed_fan_duty(profile[-1][0], cfg, profile))
+
+    def test_bad_random_configuration_fails_before_hardware(self):
+        for kwargs in (
+            {"fan_gust_mode": "typo"}, {"random_fan_hold_s": (0, 1)},
+            {"random_fan_hold_s": (2, 1)}, {"random_fan_hold_s": (1, float("nan"))},
+            {"random_fan_offset_bounds": (10, 0)}, {"random_fan_seed": -1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                ControlConfig(**kwargs)
+
+    def test_joint_control_bypasses_random_gusts(self):
+        cfg = ControlConfig(number_of_actions=2, fan_gust_mode="random")
+        self.assertEqual(make_episode_fan_profile(cfg, 15), ())
+
+    def test_random_mode_drives_fan_and_optional_observation(self):
+        cfg = short_config(include_fan=True)
+        cfg = replace(cfg, control=replace(cfg.control, fan_gust_mode="random",
+                      random_fan_hold_s=(.125, .125), random_fan_offset_bounds=(5., 5.)))
+        clock = FakeClock()
+        rig, agent = FakeRig(clock), FakeAgent()
+        replay = ReplayBuffer(cfg.observations.input_dim, 10)
+        log = run_episode(rig, agent, replay, lambda t: 10., cfg, clock=clock)
+        np.testing.assert_allclose([obs[4] for obs in log.observations], [0, .5, .5])
+        self.assertEqual(log.fan_gust_mode, "random")
+        self.assertIn(45, rig.fan_commands)
+        self.assertTrue(all(cost[2] == 0 for cost in log.costs))
+
+    def test_repetitions_share_gusts_and_actual_schedules_are_saved(self):
+        cfg = replace(short_config(), episodes=2, repetitions=2)
+        cfg = replace(cfg, control=replace(cfg.control, fan_gust_mode="random",
+                      random_fan_seed=123, random_fan_hold_s=(.05, .12)))
+        clock, agent, results = FakeClock(), FakeAgent(), ExperimentResults()
+        run_experiment(FakeRig(clock), agent, lambda t: 10., cfg, results, clock=clock)
+        first, second = results.episodes
+        self.assertEqual(first[0].fan_profile, first[1].fan_profile)
+        self.assertEqual(second[0].fan_profile, second[1].fan_profile)
+        self.assertNotEqual(first[0].fan_profile, second[0].fan_profile)
+        with tempfile.TemporaryDirectory() as directory:
+            results.save(replace(cfg, output_folder=directory), agent)
+            metadata = json.loads((Path(directory) / "config_RL.json").read_text())
+            stored = metadata["episode_fan_profiles"]
+            self.assertEqual(len(stored), 2)
+            self.assertEqual(stored[0]["mode"], "random")
+            self.assertEqual(stored[0]["profile"], [list(entry) for entry in first[0].fan_profile])
 
 
 class EpisodeTests(unittest.TestCase):
