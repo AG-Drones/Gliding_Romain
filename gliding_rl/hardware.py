@@ -89,7 +89,6 @@ class Rig:
         self._home()
         self.fans.set_allfans(self.fan_serial, cfg.initial_fan_duty, sleepTime=0.1)
         self.current_fan_duty = cfg.initial_fan_duty
-        print('end')
         time.sleep(cfg.settling_time_s)
 
     def _home(self):

@@ -76,6 +76,12 @@ def run_episode(rig, agent, replay, reference_lift, config, *, episode_index=0,
     direction = 0
     reference_lift(0.0)  # Warm the existing JAX reference before starting the clock
     start = clock.perf_counter()
+    
+    if is_exploration_episode(episode_index, config) == True:
+       print('exploration')
+    else:
+       print('exploitation')
+       
 
     while True:
         elapsed = clock.perf_counter() - start
