@@ -191,7 +191,7 @@ def main():
     # Heavy dependencies and original rig imports are needed only for a real run.
     from gliding_rl.agent import DQNAgent
     from gliding_rl.hardware import Rig
-    from MPC.reference_lift import L_ref_jax, L_ref_np
+    from gliding_rl.reference_lift import L_ref_jax, L_ref_np
 
     config = ExperimentConfig()
     agent = DQNAgent(config.observations, config.control.action_table, config.agent)

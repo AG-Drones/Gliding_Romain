@@ -102,8 +102,8 @@ class RigConfig:
     fan_port: str = "/dev/ttyUSB1"
     calibration_number: int = 37
     basis_type: str = "lc_reduced"
-    weight_folder: str = "./Post processing/weight_output/CALIBRATION_{calibration}/"
-    polar_folder: str = "./DIOGENIS/polar_{calibration}/"
+    weight_folder: str = "../calibration_data/weight_output/CALIBRATION_{calibration}/"
+    polar_folder: str = "../calibration_data/polar_{calibration}/"
     zero_encoder_path: str = "./ZERO_ENCODER/zeroEncoder.npy"
     motor_delay_us: int = 1000
     motor_resolution: int = 1600

@@ -66,7 +66,7 @@ class Rig:
         self.motor = import_module("FUNCTIONS.functionBank")
         self.balance = import_module("LOAD_CELLS.calibration")
         self.fans = import_module("FAN_ARRAY.fan")
-        self.utils = import_module("MPC.UTILS.utils")
+        self.utils = import_module("UTILS.utils")
         cfg = self.config
         weights = Path(cfg.weight_folder.format(calibration=cfg.calibration_number)) / cfg.basis_type
         polar = cfg.polar_folder.format(calibration=cfg.calibration_number)
@@ -89,6 +89,7 @@ class Rig:
         self._home()
         self.fans.set_allfans(self.fan_serial, cfg.initial_fan_duty, sleepTime=0.1)
         self.current_fan_duty = cfg.initial_fan_duty
+        print('end')
         time.sleep(cfg.settling_time_s)
 
     def _home(self):
