@@ -7,6 +7,7 @@ import time
 import jax
 import jax.numpy as jnp
 import numpy as np
+import matplotlib.pyplot as plt
 
 from gliding_mpc import (
     AerodynamicModel,
@@ -67,7 +68,7 @@ def run_simulation(repository, use_synthetic_polar=False):
     simulation, drone, wing, fan, aerodynamics, controller = build_models(
         repository, use_synthetic_polar
     )
-    target = TargetState(x_m=15.0)
+    target = TargetState(height_m=7, x_m=15.0)
     target_state = jnp.asarray(target.as_tuple(), dtype=jnp.float32)
     drone_state = drone.initial_state(
         x_m=0.0, height_m=10.0, vx_m_s=8.0, vertical_velocity_m_s=0
@@ -97,6 +98,7 @@ def run_simulation(repository, use_synthetic_polar=False):
         "wind": [],
         "pulse": [],
         "mpc_cost": [],
+        "gamma": []
     }
 
     number_of_steps = int(round(simulation.final_time_s / simulation.model_dt_s))
@@ -131,7 +133,7 @@ def run_simulation(repository, use_synthetic_polar=False):
         pending_pulses -= applied_pulse
         wing_state = wing.step(wing_state, applied_pulse)
         actual_wind = wind_field(drone_state, current_time)
-        relative_speed, _, _ = drone.relative_flow(drone_state, actual_wind)
+        relative_speed, tangent, _ = drone.relative_flow(drone_state, actual_wind)
         fan_command = fan.duty_from_airspeed(relative_speed)
         fan_duty, fan_history = fan.step(fan_command, fan_duty, fan_history)
         lift_n, drag_n = aerodynamics.forces(fan_duty, wing_state[0])
@@ -145,7 +147,8 @@ def run_simulation(repository, use_synthetic_polar=False):
         history["drag"].append(float(drag_n))
         history["wind"].append(np.asarray(actual_wind))
         history["pulse"].append(applied_pulse)
-
+        history["gamma"].append(np.rad2deg(np.arctan2(tangent[1], tangent[0])))
+        
         if float(drone_state[1]) <= target.height_m:
             break
 
@@ -160,7 +163,7 @@ def run_simulation(repository, use_synthetic_polar=False):
 
 
 def plot_history(history, target):
-    import matplotlib.pyplot as plt
+    
 
     states = np.asarray(history["state"])
     time_values = np.asarray(history["time"])

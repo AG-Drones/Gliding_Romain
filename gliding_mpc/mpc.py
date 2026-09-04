@@ -155,9 +155,9 @@ class GlidingMPC:
             pending_pulses_next = pending_pulses - motor_pulse
 
             wing_state_next = self.wing.step(wing_state, motor_pulse)
-            relative_speed, _, _ = self.drone.relative_flow(
+            relative_speed, tangent, normal = self.drone.relative_flow( # faced by the wing
                 drone_state, wind_estimate
-            )
+            ) # drone_state
             fan_command = self.fan.duty_from_airspeed(relative_speed)
             fan_duty_next, fan_history_next = self.fan.step(
                 fan_command, fan_duty, fan_history
