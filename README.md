@@ -31,6 +31,99 @@ The virtual drone state is
 and is advanced from measured or interpolated lift and drag. Lift and drag
 loaded from the original calibration are converted from gram-force to newtons.
 
+## Scenarios
+
+The original landing scenario remains the default, with its existing target
+`(x=15 m, height=7 m)`, initial state `(0, 10, 8, 0)`, cost, and speed-linked fan.
+Its stopping event is crossing the target height, not guaranteed target arrival.
+
+The optional **obstacle course** uses the same wing actuator, aerodynamic polar,
+point-mass dynamics, JAX scan, and L-BFGS-B solver:
+
+```powershell
+python run_gliding_mpc.py --scenario obstacles
+python run_gliding_mpc.py --scenario landing
+```
+
+For a standalone demonstration without calibration files:
+
+```powershell
+python run_gliding_mpc.py --scenario obstacles --synthetic-polar
+```
+
+Course settings are in `gliding_mpc/scenarios.py`, in `ObstacleCourse`:
+
+- Initial height 10 m, initial horizontal speed 6 m/s (previously 8 m/s).
+- Altitude corridor from 8 to 12 m: +/-2 m relative to the start.
+- Four known circular obstacles; a 15 m finish line, not a landing event.
+- Smooth, spatially indexed reference waypoints determine which side of each
+  obstacle to pass. The MPC tracks the local reference throughout its existing
+  1.5 s horizon, including the horizon endpoint. It does not try to reach the
+  distant finish at every update. Reference vertical speed is `dh_ref/dx * vx`.
+- The path descends gently overall to accommodate drag: this is a finite
+  force-driven course, not constant-speed or powered flight.
+- Independent, pre-settled fan command of 35%; no velocity-to-duty feedback.
+  The wing starts at an AoA giving lift approximately equal to weight. An
+  infeasible initial trim produces an explicit error instead of an initial fall.
+- Soft penalties for obstacles, corridor walls, vertical speed (1.2 m/s), AoA
+  (15 degrees), air-relative flow angle (15 degrees), and implied virtual pitch
+  (15 degrees). Limiting height alone would not bound these angles.
+
+```powershell
+# Different initial speed; this may require a shorter/easier course.
+python run_gliding_mpc.py --scenario obstacles --initial-speed 5.5
+# Override independent fan duty.
+python run_gliding_mpc.py --scenario obstacles --fixed-fan-duty 40
+# Retain the original speed-to-duty coupling explicitly.
+python run_gliding_mpc.py --scenario obstacles --relative-fan --synthetic-polar
+```
+
+Python configuration also works without changing the old function signatures:
+
+```python
+from gliding_mpc import ObstacleCourse
+from run_gliding_mpc import run_simulation, plot_history
+
+course = ObstacleCourse(initial_height_m=20.0, initial_speed_m_s=6.0)
+history, target = run_simulation(".", scenario="obstacles", course=course)
+plot_history(history, target)
+```
+
+`reference_points` and obstacle heights are offsets from the initial height.
+When changing the obstacle layout, change the reference waypoints too: this is
+local trajectory tracking with obstacle penalties, not a global route planner.
+Obstacle radii are inflated by the vehicle radius and a safety margin in the MPC.
+The simulator checks swept line segments against physical obstacles (including
+vehicle radius), terminates on collision/corridor exit/angle or vertical-speed
+violation/loss of forward motion, and records `history["outcome"]`. The default
+soft-constrained optimizer does **not** guarantee safety for arbitrary courses
+or disturbances. A timeout is not reported as a finish.
+
+The obstacle experiment retains the **direct-AoA point-mass approximation**:
+`wing_state[0]` is physical rig AoA, not inertial aircraft pitch. The plotted
+virtual pitch is inferred as `alpha + gamma_air`; no pitch rigid-body dynamics
+have been added. Fixing fan duty fixes the force-table speed input only. Virtual
+force directions still follow the air-relative velocity; this is NOT a fully
+velocity-independent aerodynamic model or a full free-flight equivalence.
+
+Small spatial/time-dependent wind-vector disturbances are enabled in course
+mode. The controller is given the current wind sample (ideal sensing) and holds
+it constant over its horizon; it is not given future wind samples. With fixed
+fan duty these disturbances change virtual force directions, not the imposed
+force-table speed. Fan-command gusts/real airflow measurements can be added
+separately for the physical experiment.
+
+Plots show obstacles and clearance margins, the local reference, actual
+trajectory, rig AoA/flow angle/implied pitch, velocities, and fan duty. Use
+`--no-plot` for headless runs and `--verbose` for per-MPC timings (the first call
+includes JAX compilation; later solves are synchronized before timing).
+
+Tests:
+
+```powershell
+python -m pytest tests/test_models.py tests/test_obstacle_course.py
+```
+
 ## Running
 
 Install the packages listed in `requirements.txt` in the same environment used

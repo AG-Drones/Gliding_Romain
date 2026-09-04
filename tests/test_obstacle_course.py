@@ -119,6 +119,31 @@ def test_default_builder_preserves_landing_mode_and_trim_rejects_unreachable_lif
         trimmed_wing_state(controller.aerodynamics, 32.0, controller.wing, heavy_drone)
 
 
+def test_course_builder_supports_fixed_and_original_fan_modes():
+    *_, fixed = build_models(".", True, scenario="obstacles")
+    *_, relative = build_models(".", True, scenario="obstacles",
+                                course=ObstacleCourse(fixed_fan_duty_percent=None))
+    assert fixed.fixed_fan_duty_percent == 35.0
+    assert relative.fixed_fan_duty_percent is None
+
+
+def test_legacy_plant_step_is_unchanged():
+    controller = make_controller()
+    state = jnp.asarray([0., 10., 8., -0.3])
+    wing = jnp.asarray([0.1, 0.0, 0.1])
+    duty = jnp.asarray(35.)
+    history = controller.fan.initial_history(duty)
+    wind = jnp.asarray([0.3, -0.1])
+    wing_next = controller.wing.step(wing, 1.0)
+    speed, _, _ = controller.drone.relative_flow(state, wind)
+    duty_next, history_next = controller.fan.step(controller.fan.duty_from_airspeed(speed), duty, history)
+    lift, drag = controller.aerodynamics.forces(duty_next, wing_next[0])
+    state_next = controller.drone.step(state, lift, drag, wind)
+    result = controller.advance_model(state, wing, duty, history, 1.0, wind)
+    for expected, actual in zip((state_next, wing_next, duty_next, history_next, lift, drag), result):
+        np.testing.assert_allclose(actual, expected, atol=1e-7)
+
+
 @pytest.mark.parametrize("kwargs", [
     {"initial_speed_m_s": 0}, {"height_half_range_m": 0},
     {"reference_points": ((0, 0), (0, 1))},
@@ -135,6 +160,10 @@ def test_synthetic_course_finishes_without_collision_or_limit_violation():
     assert history["outcome"] == "finished"
     states = np.asarray(history["state"])
     assert np.isfinite(states).all()
+    assert states[:, 1].min() > history["course"].minimum_height_m
+    assert states[:, 1].max() < history["course"].maximum_height_m
+    assert np.max(np.abs(states[:, 3])) <= history["course"].maximum_vertical_speed_m_s + 1e-4
     assert np.max(np.abs(history["alpha"])) <= WingParameters().maximum_alpha_rad + 1e-4
     assert np.max(np.abs(history["gamma"])) <= 15.01
     assert np.max(np.abs(history["implied_pitch"])) <= 15.01
+    np.testing.assert_allclose(history["fan_duty"], 35.0)

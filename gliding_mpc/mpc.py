@@ -43,6 +43,8 @@ class GlidingMPC:
         self.parameters = parameters
         self.weights = weights
         self.course = course
+        if fixed_fan_duty_percent is None and course is not None:
+            fixed_fan_duty_percent = course.fixed_fan_duty_percent
         self.fixed_fan_duty_percent = fixed_fan_duty_percent
         if fixed_fan_duty_percent is not None and not (
             fan.parameters.minimum_duty_percent <= fixed_fan_duty_percent

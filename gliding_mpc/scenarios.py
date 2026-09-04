@@ -26,6 +26,7 @@ class ObstacleCourse:
 
     initial_height_m: float = 10.0
     initial_speed_m_s: float = 6.0
+    fixed_fan_duty_percent: float | None = 35.0
     height_half_range_m: float = 2.0
     vehicle_radius_m: float = 0.05
     safety_margin_m: float = 0.08
@@ -47,6 +48,8 @@ class ObstacleCourse:
     terminal_weight: float = 5.0
 
     def __post_init__(self):
+        if not isfinite(self.initial_height_m):
+            raise ValueError("initial_height_m must be finite")
         positive = (
             self.initial_speed_m_s, self.height_half_range_m,
             self.vehicle_radius_m, self.maximum_vertical_speed_m_s,
@@ -56,6 +59,9 @@ class ObstacleCourse:
             raise ValueError("Course speeds, sizes and angle limits must be positive and finite")
         if not isfinite(self.safety_margin_m) or self.safety_margin_m < 0.0:
             raise ValueError("safety_margin_m must be nonnegative and finite")
+        if any(not isfinite(value) or value < 0 for value in
+               (self.height_weight, self.vertical_speed_weight, self.safety_weight, self.terminal_weight)):
+            raise ValueError("Course weights must be nonnegative and finite")
         if self.vehicle_radius_m + self.safety_margin_m >= self.height_half_range_m:
             raise ValueError("The vehicle and safety margin must fit inside the corridor")
         points = np.asarray(self.reference_points, dtype=float)

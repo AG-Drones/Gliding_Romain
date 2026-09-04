@@ -60,6 +60,8 @@ def build_models(repository, use_synthetic_polar=False, *, scenario="landing",
         raise ValueError("A course can only be supplied for the obstacle scenario")
     if scenario == "obstacles":
         course = course or ObstacleCourse()
+        if fixed_fan_duty_percent is None:
+            fixed_fan_duty_percent = course.fixed_fan_duty_percent
     simulation = SimulationParameters()
     drone = DroneDynamics(DroneParameters(), simulation)
     wing = WingActuatorDynamics(WingParameters(), simulation)
@@ -101,7 +103,12 @@ def trimmed_wing_state(aerodynamics, fan_duty, wing, drone):
     if error[-1] == 0:
         roots.append(float(angles[-1]))
     if not roots:
-        raise ValueError("Cannot trim this course: weight is outside the lift range at the initial fan duty")
+        weight = drone.parameters.mass_kg * drone.parameters.gravity_m_s2
+        raise ValueError(
+            f"Cannot trim this course: weight {weight:.3f} N is outside the lift range "
+            f"[{float(lifts.min()):.3f}, {float(lifts.max()):.3f}] N at "
+            f"{float(fan_duty):.1f}% fan duty. Adjust the independent fan duty or virtual mass."
+        )
     alpha = min(roots, key=abs)
     return jnp.asarray([alpha, 0.0, alpha], dtype=jnp.float32)
 
@@ -113,6 +120,7 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario="landing",
         fixed_fan_duty_percent=fixed_fan_duty_percent,
     )
     course = controller.course
+    fixed_fan_duty_percent = controller.fixed_fan_duty_percent
     # Preserve the previous script's landing target and initial conditions.
     target = (TargetState(height_m=7, x_m=15.0) if course is None else TargetState(
         x_m=course.finish_x_m,
@@ -314,10 +322,13 @@ def parse_arguments():
     parser.add_argument("--scenario", choices=("landing", "obstacles"), default="landing")
     parser.add_argument("--initial-speed", type=float, help="Override the obstacle course initial speed (m/s)")
     parser.add_argument("--fixed-fan-duty", type=float, help="Optional fixed fan command in percent; disables speed-to-duty feedback")
+    parser.add_argument("--relative-fan", action="store_true", help="Use the original speed-linked fan in obstacle mode too")
     parser.add_argument("--verbose", action="store_true", help="Print timings at MPC updates")
     arguments = parser.parse_args()
     if arguments.initial_speed is not None and arguments.scenario != "obstacles":
         parser.error("--initial-speed is currently an obstacle-course option")
+    if arguments.relative_fan and arguments.fixed_fan_duty is not None:
+        parser.error("Choose either --relative-fan or --fixed-fan-duty")
     return arguments
 
 
@@ -326,6 +337,8 @@ if __name__ == "__main__":
     course = ObstacleCourse() if arguments.scenario == "obstacles" else None
     if arguments.initial_speed is not None:
         course = replace(course, initial_speed_m_s=arguments.initial_speed)
+    if arguments.relative_fan and course is not None:
+        course = replace(course, fixed_fan_duty_percent=None)
     simulation_history, simulation_target = run_simulation(
         arguments.repository, arguments.synthetic_polar, scenario=arguments.scenario,
         course=course, fixed_fan_duty_percent=arguments.fixed_fan_duty, verbose=arguments.verbose,
