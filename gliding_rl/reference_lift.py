@@ -16,9 +16,9 @@ if ref == 'ref_1':
     f_ref = 0.3     # sinus frequency
     
     t_step_0 = 25.0  # end of the first step
-    t_step_1 = 10.0 # end of the second step
+    t_step_1 = 50.0 # end of the second step
     
-    L_step_0 = 50.0 # amplitude of the first step
+    L_step_0 = 30.0 # amplitude of the first step
     L_step_1 = 70.0 # amplitude of the second step
     
     L_sin_off = 30.0 # offset of the sinus

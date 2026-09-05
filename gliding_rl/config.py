@@ -5,7 +5,7 @@ from math import isfinite, radians
 from typing import Optional
 
 
-H = 8                          # Number of observations, including the current one
+H = 1                          # Number of observations, including the current one
 INCLUDE_FAN_DUTY = False        # Optional known disturbance input
 NB_CONTROL_ACTIONS = 1         # 1: pitch; 2: pitch + fan (requires a fresh agent)
 FAN_GUST_MODE = "profile"       # "profile": existing steps; "random": new gusts per episode
@@ -65,9 +65,10 @@ class ControlConfig:
     lift_bounds: tuple = (-100.0, 250.0)
     error_scale: float = 40.0
     weight_error: float = 1.0
-    weight_pitch_change: float = 0.05
-    weight_fan_change: float = 0.05
-    weight_pitch_bound: float = 3.0
+    weight_pitch_change: float = 0 #0.05
+    weight_fan_change: float = 0 #0.05
+    weight_pitch_bound: float = 0.0
+    weight_pitch: float = 2
 
     def __post_init__(self):
         if self.number_of_actions not in (1, 2):
@@ -105,11 +106,11 @@ class AgentConfig:
     checkpoint_path: str = "dqn_checkpoint.pt"
     gamma: float = 0.99
     tau: float = 0.005
-    batch_size: int = 64
+    batch_size: int = 64 #64
     buffer_size: int = 1000
-    learning_rate: float = 1e-4
-    updates_per_episode: int = 150
-    start_training_after: int = 3
+    learning_rate: float = 1e-3
+    updates_per_episode: int = 400 #150
+    start_training_after: int = 5
     epsilon: float = 0.0
 
 
@@ -128,7 +129,7 @@ class RigConfig:
     load_cell_count: int = 8
     channel: str = "A"
     gain: int = 128
-    samples_per_read: int = 5
+    samples_per_read: int = 3
     initial_fan_duty: int = 30
     settling_time_s: float = 2.0
     filter_raw_outliers: bool = True
@@ -146,12 +147,12 @@ class ExperimentConfig:
     episodes: int = 60
     repetitions: int = 1
     duration_s: float = 15.0
-    decision_frequency_hz: float = 4.0
+    decision_frequency_hz: float = 8.0
     exploration_only_episodes: int = 3
     exploration_every: int = 2
     reduce_exploration_after: int = 15
     later_exploration_every: int = 10
-    output_folder: str = "./data_control/dqn/"
+    output_folder: str = "./data_control/dqn_2/"
     test_name: str = "RL"
     plot_results: bool = True
 
