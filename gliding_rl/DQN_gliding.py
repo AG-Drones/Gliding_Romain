@@ -45,6 +45,7 @@ def reward_costs(error, pitch, delta_direction, delta_fan, config):
     return (
         config.weight_error * (error / config.error_scale) ** 2,
         config.weight_pitch_change * (delta_direction / 2.0) ** 2,
+        config.weight_pitch * (pitch / config.pitch_limit) ** 2,
         config.weight_fan_change * (delta_fan / (config.fan_max - config.fan_min)) ** 2
         if config.number_of_actions == 2 else 0.0,
         config.weight_pitch_bound * boundary ** 2,
