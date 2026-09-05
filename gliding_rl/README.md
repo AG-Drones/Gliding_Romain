@@ -12,6 +12,11 @@ an MPC solver. The components are split by responsibility:
 | `observations.py` | Per-frame normalization, history padding and stacking |
 | `replay.py` | Complete observation transitions and Bellman target |
 | `agent.py` | Q-network, DQN updates and checkpoint loading/saving |
+| `SAC_gliding.py` | Continuous-action experiment and pitch-to-pulse conversion |
+| `sac_config.py` | SAC, continuous pitch and experiment settings |
+| `sac_agent.py` | Stochastic actor, twin critics and entropy tuning |
+| `sac_replay.py` | Replay for continuous actions |
+| `sac_results.py` | Continuous actions, target pitch and pulse-count logs |
 | `hardware.py` | Calibration, serial ports, parallel acquisition, motor and fan commands |
 | `results.py` | Per-run logs, summaries, saving and plots |
 
@@ -198,3 +203,62 @@ random-seed reproducibility, sharing gusts between repetitions, fan bounds,
 pitch-limit stops, filtering and saving. The network/training/checkpoint test
 runs when PyTorch is installed and is explicitly skipped otherwise. No test
 opens a physical rig or verifies its acquisition timing.
+
+## Continuous pitch control with SAC
+
+The SAC implementation is separate from DQN and uses the same observation
+history, lift reference, hardware adapter and selectable fan-gust modes. Run it
+from the `gliding_rl` directory containing the local rig modules:
+
+```bash
+python SAC_gliding.py
+```
+
+From a parent project in which `gliding_rl` is a package, use:
+
+```bash
+python -m gliding_rl.SAC_gliding
+```
+
+The actor returns one normalized continuous action in `[-1, 1]`. This is an
+absolute desired pitch angle, with the default mapping `-1 -> -12 degrees` and
+`+1 -> +12 degrees`. At every 4 Hz decision, `continuous_pitch_command()`
+compares that target with measured wing pitch and converts the error using the
+0.225-degree motor step. The signed request is limited to 10 pulses per
+decision. `Rig.move_pitch()` sends these pulses sequentially; every driver call
+waits for completion of one pulse before the next call.
+
+Sub-pulse fractions carry to the following decision so persistent commands
+smaller than one motor step are not always rounded to zero. If a request is
+saturated, its excess is discarded rather than queued as a later pulse burst.
+The pulse remainder resets at every episode and physical repetition. It is an
+internal conversion state and is not included in the RL observation.
+
+The main settings are in `sac_config.py`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `desired_pitch_limit` | 12 degrees | Actor action range in physical units |
+| `maximum_pulses_per_decision` | 10 | Pulse bound at each decision |
+| `random_start_steps` | 64 | Uniform random actions before using the actor |
+| `evaluation_every` | 5 episodes | Deterministic actor evaluation interval |
+| `automatic_entropy_tuning` | `True` | Learn the SAC entropy temperature |
+| `updates_per_episode` | 100 | Gradient updates after each physical episode |
+
+Training uses stochastic actions, two Q-functions and automatically tuned
+entropy. Evaluation uses the actor mean. The default action-change reward weight
+is zero because previous actions were deliberately excluded from the
+observation. Lift-error and pitch-bound costs remain active.
+
+SAC results use the separate `data_control/sac` folder and `SAC` filename tag.
+In addition to the common logs, they save normalized continuous actions,
+desired pitch angles and signed pulse counts. `sac_checkpoint.pt` contains actor
+and critic weights, target critics, entropy, optimizers and the number of
+collected environment actions.
+
+DQN checkpoints cannot be loaded into SAC. Train SAC from a fresh replay buffer.
+Run the hardware-free checks with:
+
+```powershell
+python -B -m unittest discover -s tests -p test_sac_control.py -v
+```
