@@ -1,0 +1,298 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=19mm]{geometry}
+\usepackage{amsmath,amssymb,bm,booktabs,mathtools}
+\usepackage{siunitx}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+
+\DeclareSIUnit{\gramforce}{gf}
+\DeclareSIUnit{\pulse}{pulse}
+\newcommand{\sat}{\operatorname{sat}}
+\newcommand{\round}{\operatorname{round}}
+\newcommand{\Lmap}{\mathcal{L}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+
+\title{Pitch-Only LQR/LQI Control of the Variable-Pitch Test Bench}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2.2em}
+
+\section{Test case}
+
+The fan produces a prescribed gust; the stepper motor is the only controlled
+actuator:
+\begin{equation}
+  \bm y_j=
+  \begin{bmatrix}L_j&\theta_{w,j}&\dot\theta_{w,j}\end{bmatrix}^{\!T},
+  \qquad
+  u_j\in\mathbb Z=\text{signed motor-pulse bundle}.
+\end{equation}
+The \SI{15}{\second} test uses
+\begin{equation}
+  L_r(t)=\SI{30}{\gramforce}=\SI{0.2941995}{\newton},
+\end{equation}
+and
+\begin{equation}
+U_c(t)=
+\begin{cases}
+40\%, & 0\le t<3,\\
+45\%, & 3\le t<6,\\
+40\%, & 6\le t<9,\\
+50\%, & 9\le t<12,\\
+40\%, & 12\le t\le15.
+\end{cases}
+\label{eq:gust}
+\end{equation}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Symbol & Value\\
+\midrule
+Fine model period & $\Delta t$ & \SI{0.005}{\second}\\
+Control period & $T_c$ & \SI{0.25}{\second} (\SI{4}{\hertz})\\
+Fine steps per decision & $N=T_c/\Delta t$ & $50$\\
+Motor resolution & $\delta_\theta$ & \SI{0.225}{\degree\per\pulse}\\
+Maximum bundle & $|u_j|$ & $10$ pulses\\
+Motor-angle bound & $|\theta_m|$ & \SI{12}{\degree}\\
+Normal / hard abort & $|\theta_w|$ & \SI{15}{\degree} / \SI{19}{\degree}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Bench model}
+
+The identified flexible-wing model is
+\begin{align}
+  \bm x &:=
+  \begin{bmatrix}\theta_w&\dot\theta_w&\theta_m\end{bmatrix}^{T},\\
+  \ddot\theta_w
+  &=-a_1\dot\theta_w-a_0\theta_w+b_1\dot\theta_m+b_0\theta_m,
+  \label{eq:wing}\
+  a_1&=2\zeta\omega_n=6.34752,\qquad
+  a_0=b_0=\omega_n^2=11977.1136,\\
+  \zeta&=0.029,\qquad
+  \omega_n=\SI{109.44}{\radian\per\second},\qquad
+  b_1=-5.12.
+\end{align}
+At a fine step, $p_k\in\{-1,0,1\}$ and
+\begin{equation}
+  \theta_{m,k+1}=\theta_{m,k}+\delta_\theta p_k.
+\end{equation}
+The semi-implicit discretization used in the controller model is
+\begin{equation}
+  \bm x_{k+1}=A_f\bm x_k+B_fp_k,
+\end{equation}
+with
+\begin{align}
+A_f&=
+\begin{bmatrix}
+1-a_0\Delta t^2 & \Delta t(1-a_1\Delta t) & b_0\Delta t^2\\
+-a_0\Delta t & 1-a_1\Delta t & b_0\Delta t\\
+0&0&1
+\end{bmatrix},\\
+B_f&=
+\begin{bmatrix}
+\Delta t\,(b_1\delta_\theta+b_0\Delta t\,\delta_\theta)\\
+b_1\delta_\theta+b_0\Delta t\,\delta_\theta\\
+\delta_\theta
+\end{bmatrix}.
+\end{align}
+The local pulse-bundle model at the control rate is
+\begin{equation}
+  A_p=A_f^N,qquad B_p=A_f^{N-1}B_f,qquad N=50.
+  \label{eq:lifted}
+\end{equation}
+
+The effective fan duty follows
+\begin{equation}
+  U_{e,k+1}=U_{e,k}+\frac{\Delta t}{\tau_f}
+  \left(U_{c,k}-U_{e,k}\right),
+  \qquad \tau_f=\SI{2.6}{\second}.
+  \label{eq:fan}
+\end{equation}
+
+The calibrated aerodynamic map is bilinear. For
+$U_i\le U_e\le U_{i+1}$ and $\theta_q\le\theta_w\le\theta_{q+1}$,
+\begin{align}
+\xi&=\frac{U_e-U_i}{U_{i+1}-U_i},
+&\eta&=\frac{\theta_w-\theta_q}{\theta_{q+1}-\theta_q},\\
+L=\Lmap(U_e,\theta_w)
+&=(1-\xi)(1-\eta)L_{i,q}
+ +(1-\xi)\eta L_{i,q+1}\nonumber\\
+&\quad+\xi(1-\eta)L_{i+1,q}+\xi\eta L_{i+1,q+1}.
+\label{eq:polar}
+\end{align}
+The zero-flow contribution is removed before interpolation:
+\begin{equation}
+  L_{i,q}=g_0\left(F_{z,i,q}-L_0(\theta_q)\right),qquad
+  g_0=\SI{9.80665e-3}{\newton\per\gramforce}.
+\end{equation}
+
+\section{Trim scheduling and linear output}
+
+At each decision, the fan estimate supplies aerodynamic feedforward:
+\begin{equation}
+\bar\theta_j=
+\underset{\substack{|\theta|\le\SI{12}{\degree}\\
+\partial\Lmap/\partial\theta>0}}{\arg\min}
+|\theta-\bar\theta_{j-1}|
+\quad\text{s.t.}\quad
+\Lmap(U_{e,j},\theta)=L_{r,j}.
+\label{eq:trim}
+\end{equation}
+The fixed gain is designed at
+\begin{equation}
+  U_0=40\%,\qquad L_0=\SI{30}{\gramforce},\qquad
+  \bar{\bm x}_0=
+  \begin{bmatrix}\bar\theta_0&0&\bar\theta_0\end{bmatrix}^{T}.
+\end{equation}
+
+Define the normalized perturbation
+\begin{align}
+\tilde{\bm x}_j
+&=S^{-1}\left(\bm x_j-ar{\bm x}_j\right),\\
+S&=\operatorname{diag}\!\left(
+\SI{12}{\degree},\SI{50}{\degree\per\second},\SI{12}{\degree}
+\right),\\
+A_s&=S^{-1}A_pS,\qquad B_s=S^{-1}B_p.
+\end{align}
+With
+\begin{equation}
+  c_L=\left.\frac{\partial\Lmap}{\partial\theta_w}\right|_{(U_0,\bar\theta_0)},
+\end{equation}
+the normalized lift error is
+\begin{equation}
+  e_{L,j}=\frac{L_j-L_{r,j}}{\SI{40}{\gramforce}}
+  \simeq C_L\tilde{\bm x}_j,qquad
+  C_L=
+  \begin{bmatrix}
+  \dfrac{c_L\,\SI{12}{\degree}}{\SI{40}{\gramforce}}&0&0
+  \end{bmatrix}.
+\label{eq:lift-output}
+\end{equation}
+
+\section{LQI design}
+
+The integral state removes steady lift bias:
+\begin{equation}
+  z_{j+1}=z_j+T_c C_L\tilde{\bm x}_{j+1}.
+\end{equation}
+For $\bm\chi_j=[\tilde{\bm x}_j^T\ z_j]^T$,
+\begin{equation}
+\bm\chi_{j+1}=A_a\bm\chi_j+B_a u_j,
+\end{equation}
+where
+\begin{equation}
+A_a=
+\begin{bmatrix}
+A_s&\bm0\\ T_cC_LA_s&1
+\end{bmatrix},
+\qquad
+B_a=
+\begin{bmatrix}
+B_s\\T_cC_LB_s
+\end{bmatrix}.
+\label{eq:augmented}
+\end{equation}
+The infinite-horizon objective is
+\begin{equation}
+  J=\sum_{j=0}^{\infty}
+  \left(\bm\chi_j^TQ\bm\chi_j+R u_j^2\right),
+\end{equation}
+with
+\begin{align}
+Q_{1:3,1:3}
+&=10C_L^TC_L+\operatorname{diag}(0.2,0.05,0.05),\\
+Q_{4,4}&=2,qquad R=0.25.
+\end{align}
+The discrete Riccati equation is
+\begin{equation}
+P=Q+A_a^TPA_a-A_a^TPB_a
+\left(R+B_a^TPB_a\right)^{-1}B_a^TPA_a,
+\end{equation}
+and
+\begin{equation}
+  K=\left(R+B_a^TPB_a\right)^{-1}B_a^TPA_a,
+  \qquad u_j^\star=-K\bm\chi_j.
+\label{eq:lqr}
+\end{equation}
+The design is accepted only if
+\begin{equation}
+  \operatorname{rank}\mathcal C(A_a,B_a)=4,qquad
+  \rho(A_a-B_aK)<1.
+\end{equation}
+
+\section{Bench implementation}
+
+Measured-error integration precedes each command:
+\begin{equation}
+  z_j^+=\sat_{[-2,2]}\!\left(z_j+T_c e_{L,j}\right).
+\end{equation}
+The raw command is
+\begin{equation}
+u_j^\star=-K
+\begin{bmatrix}
+(\theta_{w,j}-\bar\theta_j)/\SI{12}{\degree}\\
+\dot\theta_{w,j}/\SI{50}{\degree\per\second}\\
+(\hat\theta_{m,j}-\bar\theta_j)/\SI{12}{\degree}\\
+z_j^+
+\end{bmatrix}.
+\end{equation}
+Quantization and actuator bounds give
+\begin{align}
+u_j&=\Pi_{\mathcal U_j}\!\left(\round(u_j^\star)\right),\\
+\mathcal U_j
+&=[-10,10]\cap
+\left[
+\left\lceil\frac{-\SI{12}{\degree}-\hat\theta_{m,j}}{\delta_\theta}\right\rceil,
+\left\lfloor\frac{\SI{12}{\degree}-\hat\theta_{m,j}}{\delta_\theta}\right\rfloor
+\right].
+\label{eq:quantization}
+\end{align}
+Outward motion is inhibited at the soft pitch boundary:
+\begin{equation}
+\theta_{w,j}\ge\SI{12}{\degree}\Rightarrow u_j\le0,qquad
+\theta_{w,j}\le-\SI{12}{\degree}\Rightarrow u_j\ge0.
+\end{equation}
+After successful motor motion,
+\begin{equation}
+  \hat\theta_{m,j+1}=\hat\theta_{m,j}+\delta_\theta u_j.
+\end{equation}
+Conditional anti-windup is
+\begin{equation}
+z_j\leftarrow
+\begin{cases}
+z_j^+, & \text{no saturation, or }|u_j^\star(z_j^+)|
+\le |u_j^\star(z_j)|,\\
+z_j, & \text{otherwise}.
+\end{cases}
+\end{equation}
+
+\section{Control decomposition}
+
+\begin{equation}
+\boxed{
+\underbrace{U_c(t)}_{\text{imposed gust}}
+\xrightarrow{\eqref{eq:fan}}
+\underbrace{U_e}_{\text{fan estimate}}
+\xrightarrow{\eqref{eq:trim}}
+\underbrace{\bar\theta}_{\text{feedforward}}
+\quad+\quad
+\underbrace{(-K\bm\chi)}_{\text{feedback + integral correction}}
+\xrightarrow{\eqref{eq:quantization}}
+\underbrace{u}_{\text{motor pulses}}
+}
+\end{equation}
+
+Thus, the fan is not regulated by the LQR. The calibrated polar schedules the
+required pitch; the fixed gain damps the flexible-wing dynamics; the integral
+state rejects calibration and load-cell bias.
+
+\end{document}
