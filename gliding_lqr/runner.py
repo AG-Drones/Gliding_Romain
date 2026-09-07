@@ -7,13 +7,18 @@ import time
 
 import numpy as np
 
+from config import LQRExperimentConfig
+from factory import add_testbench_import_paths, build_lqr, resolve_rig_config
+from results import LQRRunLog, plot_results, save_results
+
+
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../')))
 from gliding_rl.gusts import make_episode_fan_profile
 from gliding_rl.hardware import Rig
 from gliding_rl.SAC_gliding import prescribed_fan_duty
 
-from .config import LQRExperimentConfig
-from .factory import add_testbench_import_paths, build_lqr, resolve_rig_config
-from .results import LQRRunLog, plot_results, save_results
 
 
 def run_episode(rig, controller, fan_estimator, reference_lift, config, *,
