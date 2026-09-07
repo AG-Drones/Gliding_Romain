@@ -3,16 +3,28 @@
 import argparse
 from dataclasses import replace
 from pathlib import Path
+import sys
 import time
 
 import numpy as np
 
-from .config import LQRExperimentConfig
-from .factory import add_testbench_import_paths, build_lqr, resolve_rig_config
-from .gusts import make_episode_fan_profile, prescribed_fan_duty
-from .hardware import Rig
-from .reference import default_lift_reference
-from .results import LQRRunLog, plot_results, save_results
+# ``python -m gliding_lqr`` establishes the package automatically. Also support
+# ``python gliding_lqr/runner.py`` and IDE/Jupyter direct-file execution.
+if __package__ in (None, ""):
+    repository_package_root = str(Path(__file__).resolve().parents[1])
+    if repository_package_root not in sys.path:
+        sys.path.insert(0, repository_package_root)
+
+from gliding_lqr.config import LQRExperimentConfig
+from gliding_lqr.factory import (
+    add_testbench_import_paths,
+    build_lqr,
+    resolve_rig_config,
+)
+from gliding_lqr.gusts import make_episode_fan_profile, prescribed_fan_duty
+from gliding_lqr.hardware import Rig
+from gliding_lqr.reference import default_lift_reference
+from gliding_lqr.results import LQRRunLog, plot_results, save_results
 
 
 def run_episode(rig, controller, fan_estimator, reference_lift, config, *,
@@ -253,3 +265,7 @@ def main(arguments=None):
     if failure is not None:
         raise failure
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
