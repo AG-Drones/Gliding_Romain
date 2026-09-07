@@ -2,8 +2,8 @@
 
 The nonlinear lift table, fan lag, flexible-wing dynamics, quantized motor
 pulses, reference signal, and simulation loop are retained. The MPC horizon
-and optimizer are replaced by the same pitch-only LQI structure used on the
-testbench. Fan PWM is a prescribed disturbance, not a control input.
+and optimizer are replaced by an outer force-PI loop and an inner mechanical
+LQR. Fan PWM is a prescribed disturbance, not a control input.
 """
 
 import argparse
@@ -22,6 +22,8 @@ WN = 109.44
 NUMERATOR_RATE = -5.12
 MOTOR_STEP_RAD = np.deg2rad(0.225)
 FAN_TIME_CONSTANT_S = 2.6
+DESIGN_LIFT_G = 30.0
+NOMINAL_FAN_DUTY = 40.0
 
 # Testbench-equivalent constraints.
 MAX_PULSES_PER_DECISION = 10
@@ -40,8 +42,12 @@ Q_LIFT = 10.0
 Q_WING_ANGLE = 0.2
 Q_WING_RATE = 0.05
 Q_MOTOR_ANGLE = 0.05
-Q_INTEGRAL = 2.0
 R_PULSES = 0.25
+
+# Outer force loop. Error is normalized by LIFT_ERROR_SCALE_G. The proportional
+# gain is degrees per unit error; the integral gain is degrees per error-second.
+FORCE_KP_DEG = 0.4
+FORCE_KI_DEG_PER_S = 1.0
 
 
 def lift_reference(time_s):
@@ -203,26 +209,31 @@ def wing_step(state, pulse, dt=DT):
     return np.asarray([angle_next, rate_next, motor_next])
 
 
-def linearize_control_interval(trim_alpha, control_steps):
-    """Linearize the fine plant and lift it to one LQI decision interval."""
-    equilibrium = np.asarray([trim_alpha, 0.0, trim_alpha])
-    state_epsilon = np.asarray([1.0e-4, 1.0e-3, 1.0e-4])
-    step_a = np.empty((3, 3))
-    for index, epsilon in enumerate(state_epsilon):
-        offset = np.zeros(3)
-        offset[index] = epsilon
-        step_a[:, index] = (
-            wing_step(equilibrium + offset, 0.0)
-            - wing_step(equilibrium - offset, 0.0)
-        ) / (2.0 * epsilon)
-    pulse_epsilon = 1.0e-3
-    step_b = (
-        wing_step(equilibrium, pulse_epsilon)
-        - wing_step(equilibrium, -pulse_epsilon)
-    )[:, None] / (2.0 * pulse_epsilon)
-    control_a = np.linalg.matrix_power(step_a, control_steps)
-    control_b = np.linalg.matrix_power(step_a, control_steps - 1) @ step_b
-    return control_a, control_b
+def control_interval_matrices(control_steps, dt=DT):
+    """Build the explicit fine-step model and lift it to the LQI period."""
+    a1 = 2.0 * ZETA * WN
+    a0 = WN**2
+    b1 = NUMERATOR_RATE
+    b0 = WN**2
+
+    # x[k+1] = A_f x[k] + B_f p[k], with
+    # x = [wing angle, wing rate, motor angle].
+    pulse_to_rate = b1 * MOTOR_STEP_RAD + b0 * dt * MOTOR_STEP_RAD
+    A_f = np.asarray([
+        [1.0 - a0 * dt**2, dt * (1.0 - a1 * dt), b0 * dt**2],
+        [-a0 * dt, 1.0 - a1 * dt, b0 * dt],
+        [0.0, 0.0, 1.0],
+    ])
+    B_f = np.asarray([
+        [dt * pulse_to_rate],
+        [pulse_to_rate],
+        [MOTOR_STEP_RAD],
+    ])
+
+    # One commanded pulse is applied at the beginning of the control interval.
+    A_p = np.linalg.matrix_power(A_f, control_steps)
+    B_p = np.linalg.matrix_power(A_f, control_steps - 1) @ B_f
+    return A_p, B_p
 
 
 def solve_discrete_are(a, b, q, r, tolerance=1.0e-10,
@@ -242,8 +253,9 @@ def solve_discrete_are(a, b, q, r, tolerance=1.0e-10,
     raise RuntimeError("Discrete Riccati iteration did not converge")
 
 
-def design_lqi(duty_grid, alpha_grid, lift_table, control_steps,
-               design_lift_g=30.0, design_fan_duty=40.0):
+def design_inner_lqr(duty_grid, alpha_grid, lift_table, control_steps,
+                     design_lift_g=DESIGN_LIFT_G,
+                     design_fan_duty=NOMINAL_FAN_DUTY):
     trim_alpha, lift_slope = aerodynamic_trim(
         design_fan_duty,
         design_lift_g,
@@ -251,9 +263,7 @@ def design_lqi(duty_grid, alpha_grid, lift_table, control_steps,
         alpha_grid,
         lift_table,
     )
-    physical_a, physical_b = linearize_control_interval(
-        trim_alpha, control_steps
-    )
+    physical_a, physical_b = control_interval_matrices(control_steps)
     scales = np.asarray([
         WING_ANGLE_SCALE_RAD,
         WING_RATE_SCALE_RAD_S,
@@ -266,58 +276,66 @@ def design_lqi(duty_grid, alpha_grid, lift_table, control_steps,
         0.0,
         0.0,
     ]])
-    augmented_a = np.block([
-        [scaled_a, np.zeros((3, 1))],
-        [CONTROL_INTERVAL * lift_output @ scaled_a, np.ones((1, 1))],
-    ])
-    augmented_b = np.vstack((
-        scaled_b,
-        CONTROL_INTERVAL * lift_output @ scaled_b,
-    ))
     controllability = np.hstack([
-        np.linalg.matrix_power(augmented_a, index) @ augmented_b
-        for index in range(4)
+        np.linalg.matrix_power(scaled_a, index) @ scaled_b
+        for index in range(3)
     ])
-    if np.linalg.matrix_rank(controllability) != 4:
-        raise ValueError("The augmented wing/lift model is not controllable")
-    q = np.zeros((4, 4))
-    q[:3, :3] = (
+    if np.linalg.matrix_rank(controllability) != 3:
+        raise ValueError("The mechanical wing model is not controllable")
+    q = (
         Q_LIFT * lift_output.T @ lift_output
         + np.diag([Q_WING_ANGLE, Q_WING_RATE, Q_MOTOR_ANGLE])
     )
-    q[3, 3] = Q_INTEGRAL
     r = np.asarray([[R_PULSES]])
-    p = solve_discrete_are(augmented_a, augmented_b, q, r)
+    p = solve_discrete_are(scaled_a, scaled_b, q, r)
     gain = np.linalg.solve(
-        r + augmented_b.T @ p @ augmented_b,
-        augmented_b.T @ p @ augmented_a,
+        r + scaled_b.T @ p @ scaled_b,
+        scaled_b.T @ p @ scaled_a,
     )
-    poles = np.linalg.eigvals(augmented_a - augmented_b @ gain)
+    poles = np.linalg.eigvals(scaled_a - scaled_b @ gain)
     if np.max(np.abs(poles)) >= 1.0:
-        raise ValueError("The designed discrete LQI is unstable")
+        raise ValueError("The designed inner LQR is unstable")
     return gain, scales, trim_alpha, poles
 
 
-class LQIController:
+class CascadedForceController:
     def __init__(self, gain, scales, duty_grid, alpha_grid, lift_table,
-                 design_trim):
+                 design_trim, nominal_fan_duty=NOMINAL_FAN_DUTY,
+                 force_kp_deg=FORCE_KP_DEG,
+                 force_ki_deg_per_s=FORCE_KI_DEG_PER_S):
         self.gain = gain
         self.scales = scales
         self.duty_grid = duty_grid
         self.alpha_grid = alpha_grid
         self.lift_table = lift_table
+        self.nominal_fan_duty = float(nominal_fan_duty)
+        force_gains = np.asarray([force_kp_deg, force_ki_deg_per_s], dtype=float)
+        if not np.all(np.isfinite(force_gains)) or np.any(force_gains < 0.0):
+            raise ValueError("outer force gains must be finite and nonnegative")
+        self.force_kp_rad = np.deg2rad(force_gains[0])
+        self.force_ki_rad_per_s = np.deg2rad(force_gains[1])
         self.motor_angle_estimate = 0.0
         self.integral_error = 0.0
-        self.previous_trim = design_trim
+        self.previous_nominal_trim = design_trim
 
-    def _feedback(self, angle, rate, trim, integral_error):
+    def _inner_feedback(self, angle, rate, commanded_trim):
         state = np.asarray([
-            (angle - trim) / self.scales[0],
+            (angle - commanded_trim) / self.scales[0],
             rate / self.scales[1],
-            (self.motor_angle_estimate - trim) / self.scales[2],
-            integral_error,
+            (self.motor_angle_estimate - commanded_trim) / self.scales[2],
         ])
         return -float((self.gain @ state).item())
+
+    def _outer_force_trim(self, nominal_trim, normalized_error, integral_error):
+        raw_trim = (
+            nominal_trim
+            - self.force_kp_rad * normalized_error
+            - self.force_ki_rad_per_s * integral_error
+        )
+        commanded_trim = float(np.clip(
+            raw_trim, -MOTOR_ANGLE_LIMIT_RAD, MOTOR_ANGLE_LIMIT_RAD
+        ))
+        return commanded_trim, float(raw_trim)
 
     def _limit(self, raw_pulses, measured_angle):
         requested = int(np.rint(raw_pulses))
@@ -338,41 +356,68 @@ class LQIController:
             return 0
         return limited
 
-    def command(self, lift_g, angle, rate, reference_g, effective_fan):
-        trim, _ = aerodynamic_trim(
-            effective_fan,
+    def command(self, lift_g, angle, rate, reference_g):
+        # The nominal polar supplies feedforward using a fixed 40% duty. The
+        # measured force PI then shifts that angle without observing fan duty.
+        nominal_trim, _ = aerodynamic_trim(
+            self.nominal_fan_duty,
             reference_g,
             self.duty_grid,
             self.alpha_grid,
             self.lift_table,
-            preferred_alpha=self.previous_trim,
+            preferred_alpha=self.previous_nominal_trim,
         )
-        self.previous_trim = trim
+        self.previous_nominal_trim = nominal_trim
         normalized_error = (lift_g - reference_g) / LIFT_ERROR_SCALE_G
         candidate_integral = float(np.clip(
             self.integral_error + CONTROL_INTERVAL * normalized_error,
             -INTEGRAL_LIMIT,
             INTEGRAL_LIMIT,
         ))
-        raw = self._feedback(angle, rate, trim, candidate_integral)
-        pulses = self._limit(raw, angle)
-        saturated = pulses != int(np.rint(raw))
-
-        raw_without_update = self._feedback(
-            angle, rate, trim, self.integral_error
+        commanded_trim, raw_trim = self._outer_force_trim(
+            nominal_trim, normalized_error, candidate_integral
         )
-        if not saturated or abs(raw) <= abs(raw_without_update):
+        raw = self._inner_feedback(angle, rate, commanded_trim)
+        pulses = self._limit(raw, angle)
+        actuator_saturated = pulses != int(np.rint(raw))
+
+        old_trim, old_raw_trim = self._outer_force_trim(
+            nominal_trim, normalized_error, self.integral_error
+        )
+        raw_without_update = self._inner_feedback(angle, rate, old_trim)
+        old_trim_excess = abs(old_raw_trim - old_trim)
+        new_trim_excess = abs(raw_trim - commanded_trim)
+        integral_worsens_trim_limit = (
+            new_trim_excess > old_trim_excess + 1.0e-12
+        )
+        integral_worsens_actuator_limit = (
+            actuator_saturated and abs(raw) > abs(raw_without_update)
+        )
+        if not (integral_worsens_trim_limit or integral_worsens_actuator_limit):
             self.integral_error = candidate_integral
         else:
+            commanded_trim = old_trim
+            raw_trim = old_raw_trim
             raw = raw_without_update
             pulses = self._limit(raw, angle)
-            saturated = pulses != int(np.rint(raw))
+            actuator_saturated = pulses != int(np.rint(raw))
 
         self.motor_angle_estimate += pulses * MOTOR_STEP_RAD
-        return pulses, raw, trim, normalized_error, saturated
+        trim_saturated = not np.isclose(commanded_trim, raw_trim)
+        saturated = actuator_saturated or trim_saturated
+        return (
+            pulses,
+            raw,
+            commanded_trim,
+            nominal_trim,
+            normalized_error,
+            saturated,
+        )
 
 
-def run_simulation(duty_grid, alpha_grid, lift_table, duration_s=TF):
+def run_simulation(duty_grid, alpha_grid, lift_table, duration_s=TF,
+                   force_kp_deg=FORCE_KP_DEG,
+                   force_ki_deg_per_s=FORCE_KI_DEG_PER_S):
     control_steps_float = CONTROL_INTERVAL / DT
     control_steps = int(round(control_steps_float))
     if not np.isclose(control_steps, control_steps_float):
@@ -382,15 +427,27 @@ def run_simulation(duty_grid, alpha_grid, lift_table, duration_s=TF):
     if not np.isclose(number_of_steps, number_of_steps_float):
         raise ValueError("duration must be an integer multiple of DT")
 
-    gain, scales, design_trim, poles = design_lqi(
+    gain, scales, design_trim, poles = design_inner_lqr(
         duty_grid, alpha_grid, lift_table, control_steps
     )
-    controller = LQIController(
-        gain, scales, duty_grid, alpha_grid, lift_table, design_trim
+    controller = CascadedForceController(
+        gain,
+        scales,
+        duty_grid,
+        alpha_grid,
+        lift_table,
+        design_trim,
+        force_kp_deg=force_kp_deg,
+        force_ki_deg_per_s=force_ki_deg_per_s,
     )
-    print("LQI gain [wing angle, wing rate, motor angle, integral]:")
+    print("Inner LQR gain [wing angle, wing rate, motor angle]:")
     print(np.array2string(gain, precision=6, suppress_small=True))
     print("Closed-loop pole magnitudes:", np.abs(poles))
+    print(
+        "Outer force PI trim gains: "
+        f"Kp={force_kp_deg:.3f} deg/error, "
+        f"Ki={force_ki_deg_per_s:.3f} deg/(error s)"
+    )
 
     wing_state = np.zeros(3)
     effective_fan = fan_command(0.0)  # fan is pre-settled before acquisition
@@ -400,8 +457,8 @@ def run_simulation(duty_grid, alpha_grid, lift_table, duration_s=TF):
         "time": [], "lift": [], "reference": [], "wing_angle": [],
         "wing_rate": [], "motor_angle": [], "fan_command": [],
         "effective_fan": [], "applied_pulse": [], "control_time": [],
-        "pulse_command": [], "raw_pulses": [], "trim_angle": [],
-        "integral_error": [], "saturated": [],
+        "pulse_command": [], "raw_pulses": [], "nominal_trim_angle": [],
+        "trim_angle": [], "integral_error": [], "saturated": [],
     }
 
     for step in range(number_of_steps):
@@ -418,15 +475,15 @@ def run_simulation(duty_grid, alpha_grid, lift_table, duration_s=TF):
                     wing_state[0],
                     wing_state[1],
                     reference_g,
-                    effective_fan,
                 )
             except ValueError as error:
                 outcome = f"infeasible_trim: {error}"
                 break
-            pending_pulses, raw, trim, _, saturated = command
+            pending_pulses, raw, trim, nominal_trim, _, saturated = command
             history["control_time"].append(time_s)
             history["pulse_command"].append(pending_pulses)
             history["raw_pulses"].append(raw)
+            history["nominal_trim_angle"].append(nominal_trim)
             history["trim_angle"].append(trim)
             history["integral_error"].append(controller.integral_error)
             history["saturated"].append(saturated)
@@ -489,9 +546,15 @@ def plot_history(history):
     axes[1].plot(time_s, np.rad2deg(history["motor_angle"]), label="motor")
     axes[1].plot(
         history["control_time"],
+        np.rad2deg(history["nominal_trim_angle"]),
+        ":",
+        label="nominal trim (40% calibration)",
+    )
+    axes[1].plot(
+        history["control_time"],
         np.rad2deg(history["trim_angle"]),
         "--",
-        label="aerodynamic trim",
+        label="force-corrected trim command",
     )
     axes[1].set_ylabel("angle (deg)")
     axes[1].legend()
@@ -506,7 +569,7 @@ def plot_history(history):
     for axis in axes:
         axis.grid(True)
     figure.suptitle(
-        f"LQI simulation: {history['outcome']}; "
+        f"Force-PI / mechanical-LQR: {history['outcome']}; "
         f"RMSE={history['tracking_rmse_g']:.2f} g"
     )
     figure.tight_layout()
@@ -515,7 +578,7 @@ def plot_history(history):
 
 def parse_arguments():
     parser = argparse.ArgumentParser(
-        description="Single-file LQI version of MPCJAX_updated_multiActions"
+        description="Single-file cascaded LQR version of MPCJAX_updated_multiActions"
     )
     parser.add_argument(
         "--repository",
@@ -527,6 +590,18 @@ def parse_arguments():
     parser.add_argument("--weight-calibration", type=int, default=37)
     parser.add_argument("--polar-calibration", type=int, default=37)
     parser.add_argument("--duration", type=float, default=TF)
+    parser.add_argument(
+        "--force-kp-deg",
+        type=float,
+        default=FORCE_KP_DEG,
+        help="Outer proportional trim gain in degrees per normalized force error",
+    )
+    parser.add_argument(
+        "--force-ki-deg-per-s",
+        type=float,
+        default=FORCE_KI_DEG_PER_S,
+        help="Outer integral trim gain in degrees per error-second",
+    )
     parser.add_argument("--save", type=Path, help="Optional .npz output path")
     parser.add_argument("--no-plot", action="store_true")
     return parser.parse_args()
@@ -542,7 +617,12 @@ def main():
             weight_calibration=arguments.weight_calibration,
             polar_calibration=arguments.polar_calibration,
         )
-    history = run_simulation(*polar, duration_s=arguments.duration)
+    history = run_simulation(
+        *polar,
+        duration_s=arguments.duration,
+        force_kp_deg=arguments.force_kp_deg,
+        force_ki_deg_per_s=arguments.force_ki_deg_per_s,
+    )
     if arguments.save is not None:
         output = arguments.save.resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
