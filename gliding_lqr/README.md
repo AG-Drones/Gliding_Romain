@@ -9,8 +9,9 @@ pulses as the only control input. It reuses:
 - `gliding_mpc.actuators.FanArrayDynamics` to estimate the effective airflow
   after a fan-command change;
 - `gliding_mpc.aerodynamics.AerodynamicModel` for the calibrated lift table;
-- `gliding_rl.hardware.Rig` for acquisition, homing, pulses and cleanup;
-- `gliding_rl.gusts` for the same fixed or random fan profiles used by RL.
+- `gliding_lqr.hardware.Rig` for acquisition, homing, pulses and cleanup using
+  the original `ENCODER`, `FUNCTIONS`, `LOAD_CELLS`, and `FAN_ARRAY` folders;
+- `gliding_lqr.gusts` for fixed or reproducible random fan profiles.
 
 The controller finds the pitch producing the requested lift at the currently
 estimated fan duty. The calibrated nonlinear polar therefore supplies gust
@@ -70,7 +71,7 @@ python -m gliding_lqr --repository .
 The defaults are a 15 s run, 4 Hz decisions, the existing
 `40 -> 45 -> 40 -> 50 -> 40%` fan profile, and the existing lift reference.
 During the current 15 s experiment that reference remains 30 g. Hardware ports
-come from `gliding_rl.config.RigConfig` and can be overridden:
+come from `gliding_lqr.config.RigConfig` and can be overridden:
 
 ```powershell
 python -m gliding_lqr --repository . --encoder-port /dev/ttyUSB0 --fan-port /dev/ttyUSB1

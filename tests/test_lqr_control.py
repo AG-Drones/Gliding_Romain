@@ -2,20 +2,22 @@
 
 from dataclasses import replace
 from math import radians
+from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from gliding_lqr.config import LQRExperimentConfig
 from gliding_lqr.controller import LiftLQIController, LQRCommand
 from gliding_lqr.factory import resolve_rig_config
+from gliding_lqr.hardware import Measurement
 from gliding_lqr.model import (
     GRAM_FORCE_TO_NEWTON,
     AerodynamicTrimMap,
     design_lqi,
 )
 from gliding_lqr.runner import run_episode
-from gliding_rl.hardware import Measurement
 
 
 class FakeAerodynamics:
@@ -206,6 +208,29 @@ class LQRRunnerTests(unittest.TestCase):
         self.assertTrue(rig.polar_folder.endswith(("/", "\\")))
         self.assertIn("calibration_data", rig.weight_folder)
         self.assertIn("gliding_rl", rig.zero_encoder_path)
+
+    def test_original_flat_repository_paths_are_detected(self):
+        config = LQRExperimentConfig(plot_results=False)
+        root = Path("original_testbench_layout")
+
+        def is_original_directory(path):
+            text = str(path)
+            return (
+                "Post processing" in text and "CALIBRATION_37" in text
+            ) or ("DIOGENIS" in text and "polar_37" in text)
+
+        def is_original_zero(path):
+            return "ZERO_ENCODER" in str(path) and "gliding_rl" not in str(path)
+
+        with patch.object(Path, "is_dir", is_original_directory), patch.object(
+            Path, "exists", is_original_zero
+        ):
+            rig = resolve_rig_config(config.rig, root)
+
+        self.assertIn("Post processing", rig.weight_folder)
+        self.assertIn("DIOGENIS", rig.polar_folder)
+        self.assertIn("ZERO_ENCODER", rig.zero_encoder_path)
+        self.assertNotIn("gliding_rl", rig.zero_encoder_path)
 
     def test_short_episode_closes_without_hardware(self):
         _, base = make_controller()

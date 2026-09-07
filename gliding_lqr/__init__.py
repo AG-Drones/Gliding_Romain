@@ -5,6 +5,7 @@ from .config import (
     LQRExperimentConfig,
     LQRModelConfig,
     LQRWeights,
+    RigConfig,
 )
 from .controller import LiftLQIController, LQRCommand
 from .model import AerodynamicTrimMap, LQRDesign, design_lqi
@@ -25,6 +26,7 @@ __all__ = [
     "LQRModelConfig",
     "LQRSimulationResult",
     "LQRWeights",
+    "RigConfig",
     "design_lqi",
     "plot_simulation",
     "run_simulation",

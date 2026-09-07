@@ -2,23 +2,58 @@
 
 from dataclasses import dataclass, field
 from math import isfinite, radians
-
-from gliding_rl.config import ControlConfig, RigConfig
-
+from typing import Optional
 
 @dataclass(frozen=True)
-class LQRControlConfig(ControlConfig):
+class LQRControlConfig:
     """The fan is a prescribed gust and signed motor pulses control pitch."""
 
     number_of_actions: int = 1
+    fan_min: int = 40
+    fan_max: int = 50
+    fan_reference: int = 40
+    fan_profile: tuple = (
+        (0.0, 0.0), (3.0, 5.0), (6.0, 0.0), (9.0, 10.0), (12.0, 0.0)
+    )
+    fan_gust_mode: str = "profile"
+    random_fan_offset_bounds: tuple = (0.0, 10.0)
+    random_fan_hold_s: tuple = (1.0, 3.0)
+    random_fan_seed: Optional[int] = None
+    pitch_soft_limit: float = radians(12.0)
+    pitch_limit: float = radians(15.0)
+    hard_pitch_limit: float = radians(19.0)
+    abort_if_out_of_bounds: bool = True
+    lift_bounds: tuple = (-100.0, 250.0)
     maximum_pulses_per_decision: int = 10
     motor_angle_limit: float = radians(12.0)
     integral_limit: float = 2.0
 
     def __post_init__(self):
-        super().__post_init__()
         if self.number_of_actions != 1:
             raise ValueError("LQR controls pitch only; fan duty is a disturbance")
+        if self.fan_min >= self.fan_max:
+            raise ValueError("Fan bounds must have positive width")
+        if not self.fan_min <= self.fan_reference <= self.fan_max:
+            raise ValueError("Fan reference must lie inside the fan bounds")
+        if any(a[0] >= b[0] for a, b in zip(self.fan_profile, self.fan_profile[1:])):
+            raise ValueError("Fan profile times must increase strictly")
+        if self.fan_gust_mode not in ("profile", "random"):
+            raise ValueError('fan_gust_mode must be "profile" or "random"')
+        low, high = self.random_fan_offset_bounds
+        if not (isfinite(low) and isfinite(high) and low <= high):
+            raise ValueError("Random fan offsets must be finite and ordered")
+        low, high = self.random_fan_hold_s
+        if not (isfinite(low) and isfinite(high) and 0.0 < low <= high):
+            raise ValueError("Random fan hold times must be finite, positive and ordered")
+        seed = self.random_fan_seed
+        if seed is not None and (
+            isinstance(seed, bool) or not isinstance(seed, int) or seed < 0
+        ):
+            raise ValueError("Random fan seed must be None or a nonnegative integer")
+        if not 0.0 < self.pitch_soft_limit <= self.pitch_limit < self.hard_pitch_limit:
+            raise ValueError("Pitch limits must be positive and strictly ordered")
+        if self.lift_bounds[0] >= self.lift_bounds[1]:
+            raise ValueError("Lift bounds must have positive width")
         if (isinstance(self.maximum_pulses_per_decision, bool)
                 or not isinstance(self.maximum_pulses_per_decision, int)
                 or self.maximum_pulses_per_decision < 1):
@@ -27,6 +62,32 @@ class LQRControlConfig(ControlConfig):
             raise ValueError("motor_angle_limit must be positive and no larger than pitch_limit")
         if not isfinite(self.integral_limit) or self.integral_limit <= 0.0:
             raise ValueError("integral_limit must be finite and positive")
+
+
+@dataclass(frozen=True)
+class RigConfig:
+    """Serial, calibration, and acquisition settings for the original rig."""
+
+    encoder_port: str = "/dev/ttyUSB0"
+    fan_port: str = "/dev/ttyUSB1"
+    calibration_number: int = 37
+    basis_type: str = "lc_reduced"
+    weight_folder: str = "../calibration_data/weight_output/CALIBRATION_{calibration}/"
+    polar_folder: str = "../calibration_data/polar_{calibration}/"
+    zero_encoder_path: str = "./ZERO_ENCODER/zeroEncoder.npy"
+    motor_delay_us: int = 1000
+    motor_resolution: int = 1600
+    motor_tolerance_steps: int = 1
+    load_cell_count: int = 8
+    channel: str = "A"
+    gain: int = 128
+    samples_per_read: int = 3
+    initial_fan_duty: int = 30
+    settling_time_s: float = 2.0
+    filter_raw_outliers: bool = True
+    median_lift: bool = True
+    lift_filter_alpha: float = 1.0
+    pitch_rate_filter_alpha: float = 0.3
 
 
 @dataclass(frozen=True)

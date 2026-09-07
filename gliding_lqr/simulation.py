@@ -5,8 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gliding_rl.gusts import make_episode_fan_profile
-
+from .gusts import make_episode_fan_profile, prescribed_fan_duty
 from .model import GRAM_FORCE_TO_NEWTON
 
 
@@ -59,18 +58,6 @@ class LQRSimulationResult:
             return float("nan")
         error = np.asarray(self.lift_g) - np.asarray(self.reference_lift_g)
         return float(np.sqrt(np.mean(error**2)))
-
-
-def prescribed_fan_duty(episode_time_s, control, profile):
-    """Evaluate the same bounded, rounded fan schedule used on the testbench."""
-    offset = 0.0
-    for start_time, disturbance in profile:
-        if episode_time_s < start_time:
-            break
-        offset = disturbance
-    return int(np.clip(
-        np.rint(control.fan_reference + offset), control.fan_min, control.fan_max
-    ))
 
 
 def _scalar_reference(reference_lift, time_s):

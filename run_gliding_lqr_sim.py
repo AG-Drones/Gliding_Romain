@@ -6,6 +6,7 @@ from pathlib import Path
 
 from gliding_lqr.config import LQRExperimentConfig
 from gliding_lqr.factory import add_testbench_import_paths, build_lqr
+from gliding_lqr.reference import default_lift_reference
 from gliding_lqr.simulation import plot_simulation, run_simulation, save_simulation
 
 
@@ -66,8 +67,7 @@ def main(arguments=None):
     )
     _print_design(controller.design)
     if args.reference_lift_g is None:
-        from gliding_rl.reference_lift import L_ref_np
-        reference_lift = L_ref_np
+        reference_lift = default_lift_reference
     else:
         reference_value = float(args.reference_lift_g)
         reference_lift = lambda _time_s: reference_value
