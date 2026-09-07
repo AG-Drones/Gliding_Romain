@@ -8,8 +8,9 @@ import numpy as np
 
 from gliding_lqr.config import LQRExperimentConfig
 from gliding_lqr.controller import LiftLQIController
+from gliding_lqr.gusts import prescribed_fan_duty
 from gliding_lqr.model import AerodynamicTrimMap, design_lqi
-from gliding_lqr.simulation import prescribed_fan_duty, run_simulation
+from gliding_lqr.simulation import run_simulation
 
 
 class FakeAerodynamics:

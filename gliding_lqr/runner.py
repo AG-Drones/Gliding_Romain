@@ -7,12 +7,11 @@ import time
 
 import numpy as np
 
-from gliding_rl.gusts import make_episode_fan_profile
-from gliding_rl.hardware import Rig
-from gliding_rl.SAC_gliding import prescribed_fan_duty
-
 from .config import LQRExperimentConfig
 from .factory import add_testbench_import_paths, build_lqr, resolve_rig_config
+from .gusts import make_episode_fan_profile, prescribed_fan_duty
+from .hardware import Rig
+from .reference import default_lift_reference
 from .results import LQRRunLog, plot_results, save_results
 
 
@@ -220,8 +219,7 @@ def main(arguments=None):
         return 0
 
     if args.reference_lift_g is None:
-        from gliding_rl.reference_lift import L_ref_np
-        reference_lift = L_ref_np
+        reference_lift = default_lift_reference
     else:
         reference_value = float(args.reference_lift_g)
         reference_lift = lambda _time_s: reference_value

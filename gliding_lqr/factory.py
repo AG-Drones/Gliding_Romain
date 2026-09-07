@@ -12,20 +12,44 @@ from .model import AerodynamicTrimMap, design_lqi
 
 
 def add_testbench_import_paths(repository_root):
-    """Expose either the packaged or original flat rig-driver layout."""
+    """Expose the selected repository's top-level hardware driver packages."""
     root = Path(repository_root).resolve()
-    for candidate in (root, root / "gliding_rl", root / "MPC"):
-        if candidate.exists() and str(candidate) not in sys.path:
-            sys.path.insert(0, str(candidate))
+    if root.exists() and str(root) not in sys.path:
+        sys.path.insert(0, str(root))
     return root
 
 
 def resolve_rig_config(config, repository_root):
-    """Make calibration paths independent of the process working directory."""
+    """Resolve both the refactored and original testbench folder layouts."""
     root = Path(repository_root).resolve()
+    calibration = config.calibration_number
+    weight_roots = (
+        root / "calibration_data" / "weight_output",
+        root / "Post processing" / "weight_output",
+    )
+    weight_root = next(
+        (
+            candidate
+            for candidate in weight_roots
+            if (candidate / f"CALIBRATION_{calibration}").is_dir()
+        ),
+        weight_roots[0],
+    )
+    polar_roots = (
+        root / "calibration_data",
+        root / "DIOGENIS",
+    )
+    polar_root = next(
+        (
+            candidate
+            for candidate in polar_roots
+            if (candidate / f"polar_{calibration}").is_dir()
+        ),
+        polar_roots[0],
+    )
     zero_candidates = (
-        root / "gliding_rl" / "ZERO_ENCODER" / "zeroEncoder.npy",
         root / "ZERO_ENCODER" / "zeroEncoder.npy",
+        root / "gliding_rl" / "ZERO_ENCODER" / "zeroEncoder.npy",
     )
     zero_encoder = next(
         (candidate for candidate in zero_candidates if candidate.exists()),
@@ -33,14 +57,10 @@ def resolve_rig_config(config, repository_root):
     )
     return replace(
         config,
-        weight_folder=str(
-            root / "calibration_data" / "weight_output" / "CALIBRATION_{calibration}"
-        ),
+        weight_folder=str(weight_root / "CALIBRATION_{calibration}"),
         # Rig.start() passes this value to legacy code that concatenates the
         # filename directly, so retain an explicit trailing separator.
-        polar_folder=(
-            str(root / "calibration_data" / "polar_{calibration}") + os.sep
-        ),
+        polar_folder=str(polar_root / "polar_{calibration}") + os.sep,
         zero_encoder_path=str(zero_encoder),
     )
 

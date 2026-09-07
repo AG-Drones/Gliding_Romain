@@ -70,21 +70,42 @@ class AerodynamicModel:
         import joblib
 
         repository_root = Path(repository_root).resolve()
-        mpc_directory = repository_root / "MPC"
-        if str(mpc_directory) not in sys.path:
-            sys.path.insert(0, str(mpc_directory))
+        # The original testbench has ``UTILS`` at repository level; some MPC
+        # snapshots keep a private copy under ``MPC``. Prefer the shared root.
+        utility_parent = (
+            repository_root
+            if (repository_root / "UTILS").is_dir()
+            else repository_root / "MPC"
+        )
+        if str(utility_parent) not in sys.path:
+            sys.path.insert(0, str(utility_parent))
 
         from UTILS.utils import loadPolarData
 
-        weight_directory = (
-            repository_root
-            / "calibration_data"
-            / "weight_output"
-            / f"CALIBRATION_{weight_calibration}"
+        weight_candidates = (
+            repository_root / "calibration_data" / "weight_output"
+            / f"CALIBRATION_{weight_calibration}",
+            repository_root / "Post processing" / "weight_output"
+            / f"CALIBRATION_{weight_calibration}",
         )
-        polar_directory = (
-            repository_root / "calibration_data" / f"polar_{polar_calibration}"
+        polar_candidates = (
+            repository_root / "calibration_data" / f"polar_{polar_calibration}",
+            repository_root / "DIOGENIS" / f"polar_{polar_calibration}",
         )
+        weight_directory = next(
+            (candidate for candidate in weight_candidates if candidate.is_dir()),
+            None,
+        )
+        polar_directory = next(
+            (candidate for candidate in polar_candidates if candidate.is_dir()),
+            None,
+        )
+        if weight_directory is None:
+            checked = ", ".join(str(path) for path in weight_candidates)
+            raise FileNotFoundError(f"Calibration weights not found; checked: {checked}")
+        if polar_directory is None:
+            checked = ", ".join(str(path) for path in polar_candidates)
+            raise FileNotFoundError(f"Polar calibration not found; checked: {checked}")
 
         ridge_model = joblib.load(weight_directory / "ridge_model.joblib")
         scaler = joblib.load(weight_directory / "x_scaler.joblib")
