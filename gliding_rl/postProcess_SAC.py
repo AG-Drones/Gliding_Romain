@@ -40,6 +40,7 @@ rew_1_list              = np.load(folder_out+'rew1_{}.npy'.format(testName),allo
 rew_2_list              = np.load(folder_out+'rew2_{}.npy'.format(testName),allow_pickle=True)
 rew_3_list              = np.load(folder_out+'rew3_{}.npy'.format(testName),allow_pickle=True)
 rew_4_list              = np.load(folder_out+'rew4_{}.npy'.format(testName),allow_pickle=True)
+pulse_count             = np.load(folder_out+'pulse_count_{}.npy'.format(testName),allow_pickle=True)
 #dqn_debug               = np.load(folder_out+'dqncontrol_{}.npy'.format(testName),allow_pickle=True)
 
 
@@ -212,6 +213,11 @@ plt.ylabel('Lift (g)')
 plt.xlabel('t (s)')
 plt.legend()
 
+plt.figure()
+plt.plot(t_list_list[index_best_rew_sort[0]][1:],pulse_count[index_best_rew_sort[0]],label='b run {}'.format(index_best_rew_sort[0]))
+plt.ylabel('Pulse count (g)')
+plt.xlabel('t (s)')
+plt.legend()
 
 
 # ~ i_run_test = 20
