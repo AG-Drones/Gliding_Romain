@@ -18,20 +18,18 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gliding_rl.config import ExperimentConfig
-from gliding_rl.gusts import make_episode_fan_profile
+from gliding_rl.gusts import (
+    make_episode_fan_profile,
+    prescribed_fan_duty as evaluate_fan_duty,
+)
 from gliding_rl.observations import ObservationHistory, make_observation
 from gliding_rl.replay import ReplayBuffer
 from gliding_rl.results import ExperimentResults, RunLog
 
 
 def prescribed_fan_duty(episode_time, config, profile=None):
-    """Evaluate a prepared schedule using the existing rounding and fan bounds."""
-    offset = 0.0
-    for start, disturbance in (config.fan_profile if profile is None else profile):
-        if episode_time < start:
-            break
-        offset = disturbance
-    return int(np.clip(np.rint(config.fan_reference + offset), config.fan_min, config.fan_max))
+    """Evaluate a prepared schedule using its configured interpolation mode."""
+    return evaluate_fan_duty(episode_time, config, profile)
 
 
 def decode_action(action_index, current_fan_duty, config):

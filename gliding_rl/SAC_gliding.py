@@ -10,7 +10,10 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gliding_rl.gusts import make_episode_fan_profile
+from gliding_rl.gusts import (
+    make_episode_fan_profile,
+    prescribed_fan_duty as evaluate_fan_duty,
+)
 from gliding_rl.observations import ObservationHistory, make_observation
 from gliding_rl.sac_config import SACExperimentConfig
 from gliding_rl.sac_replay import SACReplayBuffer
@@ -18,13 +21,7 @@ from gliding_rl.sac_results import SACResults, SACRunLog
 
 
 def prescribed_fan_duty(episode_time, config, profile):
-    offset = 0.0
-    for start, disturbance in profile:
-        if episode_time < start:
-            break
-        offset = disturbance
-    return int(np.clip(np.rint(config.fan_reference + offset),
-                       config.fan_min, config.fan_max))
+    return evaluate_fan_duty(episode_time, config, profile)
 
 
 def continuous_pitch_command(action, measured_pitch, pulse_remainder, config):

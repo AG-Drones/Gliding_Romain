@@ -189,14 +189,62 @@ class GustTests(unittest.TestCase):
             self.assertLess(current_time, 15)
             self.assertTrue(0 <= offset <= 10)
 
-    def test_seedless_random_mode_and_policy_rng_are_independent(self):
-        cfg = ControlConfig(fan_gust_mode="random", random_fan_seed=None)
-        state = np.random.get_state()
-        make_episode_fan_profile(cfg, 15, 0)
-        after = np.random.get_state()
-        self.assertEqual(state[0], after[0])
-        np.testing.assert_array_equal(state[1], after[1])
-        self.assertEqual(state[2:], after[2:])
+    def test_gaussian_process_is_smooth_seeded_and_varies_by_episode(self):
+        cfg = ControlConfig(
+            fan_gust_mode="gaussian_process",
+            gp_fan_seed=123,
+            gp_fan_sample_period_s=0.25,
+            gp_fan_length_scale_s=3.0,
+        )
+        first = make_episode_fan_profile(cfg, 15, 0)
+        second = make_episode_fan_profile(cfg, 15, 1)
+        self.assertEqual(first, make_episode_fan_profile(cfg, 15, 0))
+        self.assertNotEqual(first, second)
+        self.assertEqual(first[0], (0.0, 0.0))
+        self.assertEqual(first[-1][0], 15.0)
+        self.assertEqual(len(first), 61)
+        self.assertTrue(all(
+            0 < current[0] - previous[0] <= cfg.gp_fan_sample_period_s
+            for previous, current in zip(first, first[1:])
+        ))
+        short_scale = make_episode_fan_profile(
+            replace(cfg, gp_fan_length_scale_s=0.5), 15, 0)
+        first_offsets = np.asarray([offset for _, offset in first])
+        short_offsets = np.asarray([offset for _, offset in short_scale])
+        self.assertLess(
+            np.mean(np.diff(first_offsets) ** 2),
+            np.mean(np.diff(short_offsets) ** 2),
+        )
+
+        # GP knots are interpolated, whereas the older modes remain stepwise.
+        linear_profile = ((0.0, 0.0), (1.0, 10.0))
+        self.assertEqual(prescribed_fan_duty(0.5, cfg, linear_profile), 45)
+
+    def test_gaussian_process_commands_respect_fan_limits(self):
+        cfg = ControlConfig(
+            fan_gust_mode="gaussian_process",
+            gp_fan_seed=8,
+            gp_fan_std=20.0,
+        )
+        profile = make_episode_fan_profile(cfg, 15, 0)
+        duties = [prescribed_fan_duty(t, cfg, profile)
+                  for t in np.linspace(0, 15, 301)]
+        self.assertTrue(all(isinstance(duty, int) for duty in duties))
+        self.assertTrue(all(cfg.fan_min <= duty <= cfg.fan_max
+                            for duty in duties))
+
+    def test_seedless_stochastic_modes_and_policy_rng_are_independent(self):
+        configs = (
+            ControlConfig(fan_gust_mode="random", random_fan_seed=None),
+            ControlConfig(fan_gust_mode="gaussian_process", gp_fan_seed=None),
+        )
+        for cfg in configs:
+            state = np.random.get_state()
+            make_episode_fan_profile(cfg, 15, 0)
+            after = np.random.get_state()
+            self.assertEqual(state[0], after[0])
+            np.testing.assert_array_equal(state[1], after[1])
+            self.assertEqual(state[2:], after[2:])
 
     def test_random_commands_are_clipped_and_last_value_is_held(self):
         cfg = ControlConfig(fan_gust_mode="random", random_fan_seed=5,
@@ -210,18 +258,22 @@ class GustTests(unittest.TestCase):
         self.assertEqual(prescribed_fan_duty(20, cfg, profile),
                          prescribed_fan_duty(profile[-1][0], cfg, profile))
 
-    def test_bad_random_configuration_fails_before_hardware(self):
+    def test_bad_gust_configuration_fails_before_hardware(self):
         for kwargs in (
             {"fan_gust_mode": "typo"}, {"random_fan_hold_s": (0, 1)},
             {"random_fan_hold_s": (2, 1)}, {"random_fan_hold_s": (1, float("nan"))},
             {"random_fan_offset_bounds": (10, 0)}, {"random_fan_seed": -1},
+            {"gp_fan_mean_offset": float("nan")}, {"gp_fan_std": 0},
+            {"gp_fan_length_scale_s": 0}, {"gp_fan_sample_period_s": 0},
+            {"gp_fan_seed": -1},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 ControlConfig(**kwargs)
 
-    def test_joint_control_bypasses_random_gusts(self):
-        cfg = ControlConfig(number_of_actions=2, fan_gust_mode="random")
-        self.assertEqual(make_episode_fan_profile(cfg, 15), ())
+    def test_joint_control_bypasses_generated_gusts(self):
+        for mode in ("random", "gaussian_process"):
+            cfg = ControlConfig(number_of_actions=2, fan_gust_mode=mode)
+            self.assertEqual(make_episode_fan_profile(cfg, 15), ())
 
     def test_random_mode_drives_fan_and_optional_observation(self):
         cfg = short_config(include_fan=True)

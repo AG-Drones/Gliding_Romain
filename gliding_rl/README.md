@@ -8,7 +8,7 @@ an MPC solver. The components are split by responsibility:
 | --- | --- |
 | `DQN_gliding.py` | Episode loop, actions/rewards, training orchestration and entry point |
 | `config.py` | Observation, experiment, agent and hardware settings |
-| `gusts.py` | Fixed or randomly generated fan schedules for each episode |
+| `gusts.py` | Fixed, piecewise-random, or Gaussian-process fan schedules |
 | `observations.py` | Per-frame normalization, history padding and stacking |
 | `replay.py` | Complete observation transitions and Bellman target |
 | `agent.py` | Q-network, DQN updates and checkpoint loading/saving |
@@ -144,6 +144,32 @@ schedule uses its own random-number generator and is never resampled by the
 control loop. After the scheduled episode duration, its last value is held if
 a repetition needs extra time to finish. Sensor and motor blocking can delay
 when scheduled changes are actually applied, as with the fixed profile.
+
+## Gaussian-process fan gusts
+
+Select the smooth stochastic option at the top of `config.py`:
+
+```python
+FAN_GUST_MODE = "gaussian_process"
+```
+
+This mode samples a Gaussian process once per episode using a
+squared-exponential (RBF) covariance kernel. The process is conditioned to have
+zero offset at time zero, so the episode starts at `fan_reference`. Its sampled
+knots are linearly interpolated before the command is rounded to integer PWM and
+clipped to `fan_min, fan_max`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `gp_fan_mean_offset` | `5.0` | Long-term mean offset from `fan_reference`, in PWM percentage points |
+| `gp_fan_std` | `2.0` | Marginal standard deviation of the underlying process, in PWM points |
+| `gp_fan_length_scale_s` | `3.0` | RBF correlation timescale; larger values give slower gusts |
+| `gp_fan_sample_period_s` | `0.25` | Maximum spacing between sampled process knots |
+| `gp_fan_seed` | `None` | Fresh realization each run; use an integer for reproducible episodes |
+
+The GP itself is unbounded. Physical commands remain within the configured fan
+limits because the evaluated duty cycle is clipped. As with random mode, each
+episode has a new realization and all repetitions of that episode share it.
 
 ## Checkpoints and results
 

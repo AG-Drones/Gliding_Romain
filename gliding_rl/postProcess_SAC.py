@@ -219,6 +219,30 @@ plt.ylabel('Pulse count (g)')
 plt.xlabel('t (s)')
 plt.legend()
 
+n = 10
+N = len(L_list_list) // n
+l_ev_list = []
+c_ev_list = []
+tmean_list = []
+for i in range(N):
+    l = np.array(L_list_list[n*i+1:n*(i+1):2])
+    tl = np.array(t_list_list[n*i+1:n*(i+1):2])
+    lmean = np.mean(l,axis=0)
+    tmean = np.mean(tl,axis=0)
+    ci95_l_exp = 1.96 * np.std(np.asarray(l, dtype=float), axis=0) / np.sqrt(n)
+    l_ev_list.append(lmean)
+    c_ev_list.append(ci95_l_exp)
+    tmean_list.append(tmean)
+
+
+plt.figure()
+plt.plot(t_ref,L_ref_np(np.array(t_ref)),'--k',label='ref')
+for i in range(len(l_ev_list)):
+    plt.plot(t_list_list[i*n],l_ev_list,label='b run {}'.format(i))
+plt.ylabel('Lift (g)')
+plt.xlabel('t (s)')
+plt.legend()
+
 
 # ~ i_run_test = 20
 # ~ i_run_0, i_run_1, i_run_2 = i_run_test,i_run_test+1,i_run_test-1

@@ -154,6 +154,26 @@ class PitchConversionTests(unittest.TestCase):
 
 
 class SACWiringTests(unittest.TestCase):
+    def test_gaussian_process_gust_is_used_by_sac_episode(self):
+        config = short_config()
+        config = replace(config, control=replace(
+            config.control,
+            fan_gust_mode="gaussian_process",
+            gp_fan_seed=17,
+            gp_fan_length_scale_s=1.0,
+            gp_fan_sample_period_s=0.1,
+        ))
+        clock = FakeClock()
+        rig = FakeRig(clock, config.control.motor_step_angle)
+        replay = SACReplayBuffer(config.observations.input_dim, 20)
+        log = run_episode(
+            rig, FakeSACAgent(), replay, lambda time_s: 50.0, config,
+            deterministic=True, clock=clock,
+        )
+        self.assertEqual(log.fan_gust_mode, "gaussian_process")
+        self.assertEqual(log.fan_profile[0], (0.0, 0.0))
+        self.assertEqual(log.fan_profile[-1][0], config.duration_s)
+
     def test_episode_uses_stacked_observations_and_sequential_pulses(self):
         config = short_config()
         clock = FakeClock()

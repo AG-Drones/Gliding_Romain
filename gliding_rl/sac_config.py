@@ -33,10 +33,10 @@ class ContinuousPitchConfig(ControlConfig):
 
 @dataclass(frozen=True)
 class SACAgentConfig:
-    train: bool = False
+    train: bool = True
     load_weights: bool = True
-    save_weights: bool = False
-    checkpoint_path: str = "sac_checkpoint.pt"
+    save_weights: bool = True
+    checkpoint_path: str = "sac_checkpoint_gusts.pt"
     gamma: float = 0.99
     tau: float = 0.005
     batch_size: int = 64
