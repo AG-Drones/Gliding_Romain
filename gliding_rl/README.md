@@ -17,6 +17,7 @@ an MPC solver. The components are split by responsibility:
 | `sac_agent.py` | Stochastic actor, twin critics and entropy tuning |
 | `sac_replay.py` | Replay for continuous actions |
 | `sac_results.py` | Continuous actions, target pitch and pulse-count logs |
+| `preview_sac_gust.py` | Hardware-free preview of one Gaussian-process gust episode |
 | `hardware.py` | Calibration, serial ports, parallel acquisition, motor and fan commands |
 | `results.py` | Per-run logs, summaries, saving and plots |
 
@@ -170,6 +171,17 @@ clipped to `fan_min, fan_max`.
 The GP itself is unbounded. Physical commands remain within the configured fan
 limits because the evaluated duty cycle is clipped. As with random mode, each
 episode has a new realization and all repetitions of that episode share it.
+
+To initialize a SAC agent and preview one GP episode without opening any serial
+ports or creating hardware objects, run:
+
+```powershell
+python -m gliding_rl.preview_sac_gust
+```
+
+The script prints the generated range and plots both the continuous GP offset
+and the bounded integer fan command. Set `GP_SEED` near the top of the script to
+an integer when a repeatable preview is needed.
 
 ## Checkpoints and results
 
