@@ -33,9 +33,9 @@ class ContinuousPitchConfig(ControlConfig):
 
 @dataclass(frozen=True)
 class SACAgentConfig:
-    train: bool = True
-    load_weights: bool = False
-    save_weights: bool = True
+    train: bool = False
+    load_weights: bool = True
+    save_weights: bool = False
     checkpoint_path: str = "sac_checkpoint.pt"
     gamma: float = 0.99
     tau: float = 0.005
@@ -69,11 +69,11 @@ class SACExperimentConfig:
     control: ContinuousPitchConfig = field(default_factory=ContinuousPitchConfig)
     agent: SACAgentConfig = field(default_factory=SACAgentConfig)
     rig: RigConfig = field(default_factory=RigConfig)
-    episodes: int = 60
+    episodes: int = 15
     repetitions: int = 1
     duration_s: float = 15.0
     decision_frequency_hz: float = 4.0
-    output_folder: str = "./data_control/sac/"
+    output_folder: str = "./data_control/sac/testAgent/"
     test_name: str = "SAC"
     plot_results: bool = True
 
