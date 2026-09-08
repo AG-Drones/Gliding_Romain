@@ -8,7 +8,7 @@ from typing import Optional
 H = 1                          # Number of observations, including the current one
 INCLUDE_FAN_DUTY = False        # Optional known disturbance input
 NB_CONTROL_ACTIONS = 1         # 1: pitch; 2: pitch + fan (requires a fresh agent)
-FAN_GUST_MODE = "profile"       # "profile", "random", or "gaussian_process"
+FAN_GUST_MODE = "gaussian_process"       # "profile", "random", or "gaussian_process"
 
 
 @dataclass(frozen=True)
