@@ -1,0 +1,416 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=18mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm,booktabs,mathtools}
+\usepackage{siunitx}
+
+\DeclareSIUnit{\gramforce}{gf}
+\DeclareSIUnit{\pulse}{pulse}
+\newcommand{\sat}{\operatorname{sat}}
+\newcommand{\round}{\operatorname{round}}
+\newcommand{\Lmap}{\mathcal{L}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.3em}
+
+\title{Three LQR-Based Lift Controllers for the Variable-Pitch Test Bench}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2.2em}
+
+\section{Test case and available information}
+
+The measured output and the controlled input are
+\begin{equation}
+\bm y_j=
+\begin{bmatrix}
+L_j&\theta_{w,j}&\dot\theta_{w,j}
+\end{bmatrix}^{T},
+\qquad
+u_j\in\mathbb Z
+=\text{signed motor-pulse bundle}.
+\end{equation}
+The \SI{15}{\second} reference is
+\begin{equation}
+L_r(t)=
+\begin{cases}
+\SI{20}{\gramforce}, & 0\le t<4,\\
+\SI{40}{\gramforce}, & 4\le t<5.5,\\
+\left[40+20\sin\!\left(2\pi\,0.1(t-5.5)\right)\right]\si{\gramforce},
+&5.5\le t\le15.
+\end{cases}
+\label{eq:reference}
+\end{equation}
+The imposed fan command is
+\begin{equation}
+U_c(t)=
+\begin{cases}
+40\%, & 0\le t<3,\\
+45\%, & 3\le t<6,\\
+40\%, & 6\le t<9,\\
+50\%, & 9\le t<12,\\
+40\%, & 12\le t\le15.
+\end{cases}
+\label{eq:gust}
+\end{equation}
+In simulation,
+\begin{equation}
+U_{e,k+1}
+=U_{e,k}+\frac{\Delta t}{\tau_f}(U_{c,k}-U_{e,k}),
+\qquad
+\tau_f=\SI{2.6}{\second}.
+\label{eq:fan}
+\end{equation}
+For every tested controller,
+\begin{equation}
+\boxed{
+U_c,\ U_e\notin\mathcal I_{\mathrm{controller}}.
+}
+\label{eq:no-fan}
+\end{equation}
+$U_e$ is retained only inside the simulated plant to generate $L$ and is
+plotted only as diagnostic ground truth.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Symbol & Value\\
+\midrule
+Fine model period & $\Delta t$ & \SI{0.005}{\second}\\
+Control period & $T_c$ & \SI{0.25}{\second}\\
+Fine steps per decision & $N=T_c/\Delta t$ & $50$\\
+Motor resolution & $\delta_\theta$ & \SI{0.225}{\degree\per\pulse}\\
+Maximum bundle & $|u_j|$ & $10$ pulses\\
+Motor-angle bound & $|\theta_m|$ & \SI{12}{\degree}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Common mechanical and aerodynamic model}
+
+Define
+\begin{equation}
+\bm x=
+\begin{bmatrix}
+\theta_w&\dot\theta_w&\theta_m
+\end{bmatrix}^{T}.
+\end{equation}
+The identified dynamics are
+\begin{align}
+\ddot\theta_w
+&=-a_1\dot\theta_w-a_0\theta_w+b_1\dot\theta_m+b_0\theta_m,\\
+a_1&=2\zeta\omega_n,\qquad a_0=b_0=\omega_n^2,\\
+\zeta&=0.029,\qquad
+\omega_n=\SI{109.44}{\radian\per\second},\qquad
+b_1=-5.12,\\
+\theta_{m,k+1}&=\theta_{m,k}+\delta_\theta p_k,
+\qquad p_k\in\{-1,0,1\}.
+\end{align}
+The explicit semi-implicit fine-step model is
+\begin{equation}
+\bm x_{k+1}=A_f\bm x_k+B_fp_k,
+\end{equation}
+with
+\begin{align}
+A_f&=
+\begin{bmatrix}
+1-a_0\Delta t^2 & \Delta t(1-a_1\Delta t) & b_0\Delta t^2\\
+-a_0\Delta t & 1-a_1\Delta t & b_0\Delta t\\
+0&0&1
+\end{bmatrix},\\
+B_f&=
+\begin{bmatrix}
+\Delta t(b_1\delta_\theta+b_0\Delta t\,\delta_\theta)\\
+b_1\delta_\theta+b_0\Delta t\,\delta_\theta\\
+\delta_\theta
+\end{bmatrix}.
+\end{align}
+At the controller rate,
+\begin{equation}
+A_p=A_f^N,\qquad
+B_p=A_f^{N-1}B_f,\qquad N=50.
+\label{eq:lifted}
+\end{equation}
+
+The nonlinear lift is
+\begin{equation}
+L_k=\Lmap(U_{e,k},\theta_{w,k}).
+\end{equation}
+For $U_i\le U_e\le U_{i+1}$ and
+$\theta_q\le\theta_w\le\theta_{q+1}$,
+\begin{align}
+\xi&=\frac{U_e-U_i}{U_{i+1}-U_i},
+&
+\eta&=\frac{\theta_w-\theta_q}{\theta_{q+1}-\theta_q},\\
+\Lmap(U_e,\theta_w)
+&=(1-\xi)(1-\eta)L_{i,q}
+ +(1-\xi)\eta L_{i,q+1}\nonumber\\
+&\quad+\xi(1-\eta)L_{i+1,q}
+ +\xi\eta L_{i+1,q+1}.
+\end{align}
+
+\section{Nominal trim and normalized model}
+
+The actual $U_e$ is unknown.  The fixed calibration value used for nominal
+feedforward is
+\begin{equation}
+U_0=40\%.
+\end{equation}
+For the known reference $L_{r,j}$,
+\begin{equation}
+\bar\theta_j=
+\underset{\substack{|\theta|\le\SI{12}{\degree}\\
+\partial\Lmap/\partial\theta>0}}{\arg\min}
+|\theta-\bar\theta_{j-1}|
+\quad\text{s.t.}\quad
+\Lmap(U_0,\theta)=L_{r,j}.
+\label{eq:nominal-trim}
+\end{equation}
+The gain-design point is
+\begin{equation}
+L_d=\SI{30}{\gramforce},\qquad
+\bar\theta_d=\Lmap^{-1}(U_0,L_d),\qquad
+c_L=
+\left.
+\frac{\partial\Lmap}{\partial\theta_w}
+\right|_{(U_0,\bar\theta_d)}.
+\end{equation}
+
+For an arbitrary centre angle $\theta_c$, define
+\begin{align}
+\tilde{\bm x}_j(\theta_c)
+&=
+\begin{bmatrix}
+(\theta_{w,j}-\theta_c)/s_\theta\\
+\dot\theta_{w,j}/s_{\dot\theta}\\
+(\hat\theta_{m,j}-\theta_c)/s_m
+\end{bmatrix},\\
+S&=\operatorname{diag}(s_\theta,s_{\dot\theta},s_m)
+=\operatorname{diag}\!\left(
+\SI{12}{\degree},
+\SI{50}{\degree\per\second},
+\SI{12}{\degree}
+\right),\\
+A_s&=S^{-1}A_pS,\qquad B_s=S^{-1}B_p,\\
+e_{L,j}&=\frac{L_j-L_{r,j}}{L_s},
+\qquad L_s=\SI{40}{\gramforce},\\
+C_L&=
+\begin{bmatrix}
+c_Ls_\theta/L_s&0&0
+\end{bmatrix}.
+\label{eq:normalized}
+\end{align}
+
+\section{Common Riccati equation}
+
+For a discrete pair $(A,B)$ and weights $(Q,R)$,
+\begin{align}
+P&=Q+A^TPA-A^TPB(R+B^TPB)^{-1}B^TPA,\\
+K&=(R+B^TPB)^{-1}B^TPA,\\
+u_j^\star&=-K\bm x_j.
+\label{eq:dare}
+\end{align}
+
+\section{Controller 1: integral force feedback only}
+
+The measured force error updates
+\begin{equation}
+z_j^+=\sat_{[-2,2]}
+\left(z_j+T_ce_{L,j}\right).
+\label{eq:integrator}
+\end{equation}
+Define
+\begin{equation}
+\bm\chi_j=
+\begin{bmatrix}
+\tilde{\bm x}_j(\bar\theta_j)\\z_j
+\end{bmatrix},
+\end{equation}
+and
+\begin{equation}
+A_I=
+\begin{bmatrix}
+A_s&\bm0\\
+T_cC_LA_s&1
+\end{bmatrix},
+\qquad
+B_I=
+\begin{bmatrix}
+B_s\\T_cC_LB_s
+\end{bmatrix}.
+\end{equation}
+The LQI weights are
+\begin{align}
+Q_M&=10C_L^TC_L+\operatorname{diag}(0.2,0.05,0.05),\\
+Q_I&=\operatorname{blkdiag}(Q_M,2),\qquad R=0.25.
+\end{align}
+Applying \eqref{eq:dare} to $(A_I,B_I,Q_I,R)$ gives
+\begin{equation}
+K_I=
+\begin{bmatrix}
+-11.940643&0.147555&43.729672&1.211874
+\end{bmatrix}.
+\end{equation}
+The first controller is
+\begin{equation}
+\boxed{
+u_{1,j}^\star
+=-K_I
+\begin{bmatrix}
+\tilde{\bm x}_j(\bar\theta_j)\\z_j^+
+\end{bmatrix}.
+}
+\label{eq:controller1}
+\end{equation}
+At gust onset,
+\begin{equation}
+\tilde{\bm x}_j\simeq\bm0
+\quad\Longrightarrow\quad
+u_{1,j}^\star
+\simeq-K_{I,z}(z_j+T_ce_{L,j}).
+\end{equation}
+Thus, measured force enters only through the integral channel.
+
+\section{Controller 2: additional direct force feedback}
+
+The second controller retains the same $K_I$ and adds the instantaneous
+measured force error:
+\begin{equation}
+\boxed{
+u_{2,j}^\star
+=-K_I
+\begin{bmatrix}
+\tilde{\bm x}_j(\bar\theta_j)\\z_j^+
+\end{bmatrix}
+-K_Le_{L,j}.
+}
+\label{eq:controller2}
+\end{equation}
+The tested value is
+\begin{equation}
+K_L=1.0
+\quad
+[\text{pulses per normalized force error}].
+\end{equation}
+$K_L$ is added after the Riccati design.  It is not a component of $K_I$.
+After the force term moves the wing away from $\bar\theta_j$,
+\begin{equation}
+\underbrace{-K_{I,x}\tilde{\bm x}_j(\bar\theta_j)}
+_{\text{return toward nominal trim}}
+\quad\text{and}\quad
+\underbrace{-K_Le_{L,j}}
+_{\text{force correction}}
+\end{equation}
+can oppose each other.
+
+\section{Controller 3: cascaded force PI and mechanical LQR}
+
+The outer force PI acts in angle space:
+\begin{align}
+\theta_{c,j}^{\mathrm{raw}}
+&=\bar\theta_j-K_p^\theta e_{L,j}-K_i^\theta z_j^+,
+\label{eq:outer-pi}\\
+\theta_{c,j}
+&=\sat_{[-\SI{12}{\degree},\,\SI{12}{\degree}]}
+\left(\theta_{c,j}^{\mathrm{raw}}\right).
+\end{align}
+The tested outer gains are
+\begin{equation}
+K_p^\theta=\SI{0.4}{\degree},
+\qquad
+K_i^\theta=\SI{1.0}{\degree\per\second},
+\end{equation}
+where $e_L$ is dimensionless and $z=\int e_L\,dt$ has units of seconds.
+
+The inner LQR excludes the integral state.  Applying \eqref{eq:dare} to
+$(A_s,B_s,Q_M,R)$ gives
+\begin{equation}
+K_M=
+\begin{bmatrix}
+-11.730570&0.145439&42.601224
+\end{bmatrix},
+\end{equation}
+with
+\begin{equation}
+\rho(A_s-B_sK_M)<1.
+\end{equation}
+The third controller is
+\begin{equation}
+\boxed{
+u_{3,j}^\star
+=-K_M\tilde{\bm x}_j(\theta_{c,j}).
+}
+\label{eq:controller3}
+\end{equation}
+The signal path is
+\begin{equation}
+\boxed{
+\underbrace{e_{L,j}}_{\text{force sensors}}
+\xrightarrow{\mathrm{PI}}
+\underbrace{\theta_{c,j}}_{\text{corrected angle}}
+\xrightarrow{\mathrm{LQR}}
+\underbrace{u_{3,j}^\star}_{\text{motor pulses}}.
+}
+\end{equation}
+The inner LQR is centred on $\theta_{c,j}$, not on the uncorrected
+$\bar\theta_j$.
+
+\section{Quantization, limits and anti-windup}
+
+For all three controllers,
+\begin{align}
+u_j&=\Pi_{\mathcal U_j}\left(\round(u_j^\star)\right),\\
+\mathcal U_j
+&=[-10,10]\cap
+\left[
+\left\lceil
+\frac{-\SI{12}{\degree}-\hat\theta_{m,j}}{\delta_\theta}
+\right\rceil,
+\left\lfloor
+\frac{\SI{12}{\degree}-\hat\theta_{m,j}}{\delta_\theta}
+\right\rfloor
+\right],\\
+\hat\theta_{m,j+1}
+&=\hat\theta_{m,j}+\delta_\theta u_j.
+\label{eq:constraints}
+\end{align}
+Outward motion is inhibited at the soft pitch boundary:
+\begin{equation}
+\theta_{w,j}\ge\SI{12}{\degree}\Rightarrow u_j\le0,
+\qquad
+\theta_{w,j}\le-\SI{12}{\degree}\Rightarrow u_j\ge0.
+\end{equation}
+Conditional anti-windup retains $z_j^+$ only if it does not increase an active
+motor, pulse, or commanded-trim limit.
+
+\section{Synthetic-polar comparison}
+
+For the same reference \eqref{eq:reference}, gust \eqref{eq:gust}, and
+quantized actuator:
+\begin{center}
+\begin{tabular}{@{}clc@{}}
+\toprule
+Controller & Measured-force path & RMSE [\si{\gramforce}]\\
+\midrule
+1 & Integral state only & 7.986\\
+2 & Integral state $+\,K_Le_L$ & 6.614\\
+3 & Force PI $\rightarrow$ angle command $\rightarrow$ LQR & 5.973\\
+\bottomrule
+\end{tabular}
+\end{center}
+These values use the synthetic polar.  Experimental-polar gains must be
+checked against load-cell noise, pulse activity, and saturation.
+
+\begin{equation}
+\boxed{
+U_c\longrightarrow U_e\longrightarrow L_j,
+\qquad
+\{U_c,U_e\}\cap\mathcal I_{\mathrm{controller}}=\varnothing.
+}
+\end{equation}
+
+\end{document}

@@ -1,3 +1,16 @@
+# Gliding control experiments
+
+The physical fan-gust/lift-tracking LQR baseline is in `gliding_lqr`. It reuses
+the identified wing and calibrated aerodynamic models from `gliding_mpc`, plus
+a self-contained adapter for the original flat testbench drivers. See
+`gliding_lqr/README.md` for
+the hardware-free nonlinear simulation, design-only check, physical launch
+command, safety limits and saved data. The simulation entry point is:
+
+```powershell
+python run_gliding_lqr_sim.py --repository . --synthetic-polar
+```
+
 # Gliding MPC refactor
 
 This directory contains a small refactor of

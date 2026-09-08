@@ -3,5 +3,6 @@ jaxopt
 joblib
 matplotlib
 numpy
+pyserial
 scikit-learn
 scipy

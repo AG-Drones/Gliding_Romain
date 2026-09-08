@@ -333,8 +333,13 @@ def parse_arguments():
 
 
 if __name__ == "__main__":
+    # arguments = parse_arguments()
+    # course = ObstacleCourse() if arguments.scenario == "obstacles" else None
+    
+    
     arguments = parse_arguments()
-    course = ObstacleCourse() if arguments.scenario == "obstacles" else None
+    arguments.scenario= "obstacles"
+    course = ObstacleCourse() 
     if arguments.initial_speed is not None:
         course = replace(course, initial_speed_m_s=arguments.initial_speed)
     if arguments.relative_fan and course is not None:
