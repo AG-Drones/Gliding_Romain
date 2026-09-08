@@ -53,7 +53,7 @@ class ControlConfig:
     fan_min: int = 40
     fan_max: int = 50
     fan_reference: int = 40
-    fan_profile: tuple = ((0., 0.), (3., 5.), (6., 0.), (9., 10.), (12., 0.))
+    fan_profile: tuple = ((0.0,0.0),) # ((0., 0.), (3., 5.), (6., 0.), (9., 10.), (12., 0.))
     fan_gust_mode: str = FAN_GUST_MODE
     random_fan_offset_bounds: tuple = (0.0, 10.0)  # PWM percentage points above reference
     random_fan_hold_s: tuple = (1.0, 3.0)           # Random time between command changes
@@ -116,8 +116,8 @@ class AgentConfig:
 
 @dataclass(frozen=True)
 class RigConfig:
-    encoder_port: str = "/dev/ttyUSB0"
-    fan_port: str = "/dev/ttyUSB1"
+    encoder_port: str = "/dev/ttyUSB1"
+    fan_port: str = "/dev/ttyUSB0"
     calibration_number: int = 37
     basis_type: str = "lc_reduced"
     weight_folder: str = "../calibration_data/weight_output/CALIBRATION_{calibration}/"

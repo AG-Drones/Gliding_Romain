@@ -49,7 +49,7 @@ class SACAgentConfig:
     target_entropy: float = -1.0
     random_start_steps: int = 64
     updates_per_episode: int = 100
-    evaluation_every: int = 5
+    evaluation_every: int = 2
 
     def __post_init__(self):
         if not 0 < self.gamma <= 1:

@@ -220,6 +220,7 @@ def main():
         agent.load(config.agent.checkpoint_path)
     rig = Rig(config.rig)
     results = SACResults()
+
     print(
         f"SAC: H={config.observations.history_length}, "
         f"features={config.observations.feature_names}, "

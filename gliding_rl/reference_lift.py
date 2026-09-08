@@ -10,7 +10,7 @@ Created on Wed Jul 15 15:14:21 2026
 import numpy as np
 import jax.numpy as jnp
 
-ref = 'ref_1'
+ref = 'ref_2'
 #%% REF 1 - used when dt_control is low
 if ref == 'ref_1':
     f_ref = 0.3     # sinus frequency
