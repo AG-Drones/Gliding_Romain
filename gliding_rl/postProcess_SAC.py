@@ -235,15 +235,88 @@ for i in range(N):
     tmean_list.append(tmean)
 
 
-plt.figure()
-plt.plot(t_ref,L_ref_np(np.array(t_ref)),'--k',label='ref')
-for i in range(len(l_ev_list)):
-    plt.plot(t_list_list[i*n],l_ev_list,label='b run {}'.format(i))
-plt.ylabel('Lift (g)')
-plt.xlabel('t (s)')
-plt.legend()
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib import cm
+from matplotlib.colors import Normalize
+
+fig, ax = plt.subplots(figsize=(11, 6))
+
+# Reference
+ax.plot(
+    t_ref,
+    L_ref_np(np.asarray(t_ref)),
+    '--k',
+    linewidth=2.5,
+    label='Reference',
+    zorder=10
+)
+
+n_runs = len(l_ev_list)
+
+# Color = episode number
+cmap = np.flip(cm.viridis)
+norm = Normalize(vmin=0, vmax=max(n_runs - 1, 1))
+
+for i in range(n_runs):
+
+    t = np.asarray(tmean_list[i], dtype=float)
+    L = np.asarray(l_ev_list[i], dtype=float)
+    ci = np.asarray(c_ev_list[i], dtype=float)
+
+    color = cmap(norm(i))
+
+    # Mean trajectory
+    ax.plot(
+        t,
+        L,
+        color=color,
+        linewidth=1.5,
+        alpha=0.75
+    )
+
+    # Much lighter confidence interval
+    ax.fill_between(
+        t,
+        L - ci,
+        L + ci,
+        color=color,
+        alpha=0.06,
+        linewidth=0
+    )
 
 
+# Highlight first and last episodes
+ax.plot(
+    np.asarray(tmean_list[0]),
+    np.asarray(l_ev_list[0]),
+    color=cmap(norm(0)),
+    linewidth=3,
+    label='Mean of the first 10 episode'
+)
+
+ax.plot(
+    np.asarray(tmean_list[-1]),
+    np.asarray(l_ev_list[-1]),
+    color=cmap(norm(n_runs - 1)),
+    linewidth=3,
+    label='Mean of the last 10 episode'
+)
+
+
+# Colorbar showing learning progression
+sm = cm.ScalarMappable(norm=norm, cmap=cmap)
+cbar = fig.colorbar(sm, ax=ax)
+cbar.set_label('Episode')
+
+ax.set_ylabel('Lift (g)')
+ax.set_xlabel('Time (s)')
+ax.set_title('Evolution of lift tracking across episodes')
+
+ax.grid(alpha=0.25)
+ax.legend()
+
+fig.tight_layout()
 # ~ i_run_test = 20
 # ~ i_run_0, i_run_1, i_run_2 = i_run_test,i_run_test+1,i_run_test-1
 # ~ plt.figure()

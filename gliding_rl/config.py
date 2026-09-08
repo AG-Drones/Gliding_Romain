@@ -58,7 +58,7 @@ class ControlConfig:
     random_fan_offset_bounds: tuple = (0.0, 10.0)  # PWM percentage points above reference
     random_fan_hold_s: tuple = (1.0, 3.0)           # Random time between command changes
     random_fan_seed: Optional[int] = None         # Integer for reproducible episodes
-    gp_fan_mean_offset: float = 5.0               # PWM percentage points above reference
+    gp_fan_mean_offset: float = 8.0               # PWM percentage points above reference
     gp_fan_std: float = 2.0                       # Marginal standard deviation in PWM points
     gp_fan_length_scale_s: float = 3.0            # RBF correlation time
     gp_fan_sample_period_s: float = 0.25           # Spacing of sampled GP knots

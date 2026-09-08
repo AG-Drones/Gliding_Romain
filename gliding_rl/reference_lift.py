@@ -10,7 +10,7 @@ Created on Wed Jul 15 15:14:21 2026
 import numpy as np
 import jax.numpy as jnp
 
-ref = 'ref_2'
+ref = 'ref_1'
 #%% REF 1 - used when dt_control is low
 if ref == 'ref_1':
     f_ref = 0.3     # sinus frequency
@@ -18,7 +18,7 @@ if ref == 'ref_1':
     t_step_0 = 25.0  # end of the first step
     t_step_1 = 50.0 # end of the second step
     
-    L_step_0 = 30.0 # amplitude of the first step
+    L_step_0 = 40.0 # amplitude of the first step
     L_step_1 = 70.0 # amplitude of the second step
     
     L_sin_off = 30.0 # offset of the sinus
