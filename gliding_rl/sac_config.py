@@ -47,7 +47,7 @@ class SACAgentConfig:
     initial_alpha: float = 0.2
     automatic_entropy_tuning: bool = True
     target_entropy: float = -1.0
-    random_start_steps: int = 64
+    random_start_steps: int = 140
     updates_per_episode: int = 100
     evaluation_every: int = 2
 

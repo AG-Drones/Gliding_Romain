@@ -24,7 +24,7 @@ from UTILS.utils import *
 calibration_number = '37'
 
 testName = 'SAC'
-folder_out = './data_control/sac/'
+folder_out = './data_control/sac/gusts/training/'
 #### Saving
 angle_list_list         = np.load(folder_out+'aLC_{}.npy'.format(testName),allow_pickle=True)
 angle_list_list_control = np.load(folder_out+'acontrol_{}.npy'.format(testName),allow_pickle=True)

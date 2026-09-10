@@ -1,0 +1,1061 @@
+%% Copyright 2019-2024 Elsevier Ltd
+%% 
+%% This file is part of the 'CAS Bundle'.
+%% --------------------------------------
+%% 
+%% It may be distributed under the conditions of the LaTeX Project Public
+%% License, either version 1.3c of this license or (at your option) any
+%% later version.  The latest version of this license is in
+%%    http://www.latex-project.org/lppl.txt
+%% and version 1.3c or later is part of all distributions of LaTeX
+%% version 1999/12/01 or later.
+%% 
+%% The list of all files belonging to the 'CAS Bundle' is
+%% given in the file `manifest.txt'.
+%% 
+%% Template article for cas-sc documentclass for 
+%% double column output.
+
+% One column
+%\documentclass[a4paper,fleqn]{cas-sc}
+
+% Two column
+\documentclass[a4paper,fleqn]{cas-dc}
+
+% If the frontmatter runs over more than one page
+% use the longmktitle option.
+
+%\documentclass[a4paper,fleqn,longmktitle]{cas-sc}
+
+%\usepackage[numbers]{natbib}
+%\usepackage[authoryear]{natbib}
+\usepackage[authoryear,longnamesfirst]{natbib}
+
+% Package Romain
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{bm}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\algdef{SE}[INDENT]{Indent}{EndIndent}{}{}
+
+%%%Author macros
+\def\tsc#1{\csdef{#1}{\textsc{\lowercase{#1}}\xspace}}
+\tsc{WGM}
+\tsc{QE}
+%%%
+
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+
+% Short title
+\shorttitle{}    
+
+% Short author
+\shortauthors{}  
+
+% Main title of the paper
+\title [mode = title]{Reinforcement-Twinned MPC for Low-Reynolds-Number Airfoil Control Allocation}  
+% Learning-based MPC for Control Allocation with Low-Reynolds-Number Airfoils
+
+% Title footnote mark
+% eg: \tnotemark[1]
+\tnotemark[1] 
+
+% Title footnote 1.
+% eg: \tnotetext[1]{Title footnote text}
+\tnotetext[1]{} 
+
+% First author
+%
+% Options: Use if required
+% eg: \author[1,3]{Author Name}[type=editor,
+%       style=chinese,
+%       auid=000,
+%       bioid=1,
+%       prefix=Sir,
+%       orcid=0000-0000-0000-0000,
+%       facebook=<facebook id>,
+%       twitter=<twitter id>,
+%       linkedin=<linkedin id>,
+%       gplus=<gplus id>]
+
+\author[1]{Romain Poletti}%[<options>]
+
+% Corresponding author indication
+\cormark[1]
+
+% Footnote of the first author
+\fnmark[1]
+
+% Email id of the first author
+\ead{romain.poletti@vki.ac.be}
+
+% URL of the first author
+\ead[url]{}
+
+% Credit authorship
+% eg: \credit{Conceptualization of this study, Methodology, Software}
+\credit{}
+
+% Address/affiliation
+\affiliation[1]{organization={Environmental and Applied Fluid Dynamics, von Karman Institute for Fluid Dynamics},
+            addressline={Waterloosesteenweg 72},
+            city={Sint-Genesius-Rode},
+%          citysep={}, % Uncomment if no comma needed between city and postcode
+            postcode={B-1640}, 
+%            state={},
+            country={Belgium}}
+
+
+\author[2,3]{Miguel Alfonso Mendez}%[]
+
+% Footnote of the second author
+\fnmark[2]
+
+% Email id of the second author
+\ead{}
+
+% URL of the second author
+\ead[url]{}
+
+% Credit authorship
+\credit{}
+
+% Address/affiliation
+\affiliation[2]{organization={Aero-Thermo-Mechanics Laboratory, École Polytechnique de Bruxelles, Université Libre de Bruxelles},
+            addressline={Av. Franklin Roosevelt 50}, 
+            city={Brussels},
+%          citysep={}, % Uncomment if no comma needed between city and postcode
+            postcode={1050}, %state={},
+            country={Belgium}}
+
+\affiliation[3]{organization={Experimental Aerodynamics and Propulsion Lab, Universidad Carlos III de Madrid},
+            addressline={Av. de la Universidad 30}, 
+            city={Leganés},
+%          citysep={}, % Uncomment if no comma needed between city and postcode
+            postcode={28911}, 
+            %state={},
+            country={Spain}}
+            
+            
+
+% Footnote text
+\fntext[1]{}
+
+% For a title note without a number/mark
+%\nonumnote{}
+
+% Here goes the abstract
+\begin{abstract}
+%Here goes the abstract \nocite{*}%% Remove this line from your manuscript.
+% !! Heavily chatgpt generated
+Model Predictive Control (MPC) and Reinforcement Learning (RL) have emerged as powerful approaches for autonomous UAV control, yet each exhibits important limitations when used independently.
+% Advanced UAV control increasingly relies on Model Predictive Control (MPC) and Reinforcement Learning (RL) to address nonlinear dynamics and multi-actuator coordination. However, both approaches exhibit important limitations when used independently.
+MPC provides constraint handling and safety guarantees but requires accurate models and repeated online optimization, whereas RL can learn complex control policies from interaction but often suffers from poor sample efficiency and limited safety during training. This work proposes a hybrid approach, named reinforcement-twinned MPC, that combines the strengths of both approaches for aerodynamic control allocation of low-Reynolds-number aerodynamics.
+The framework is assessed on a dedicated experimental test bench where a lift tracking problem must be solved through coordinated wing-pitch and fan-speed actuation. 
+
+A physics-based predictive model is developed from experimental aerodynamic measurements, actuator identification, and force-sensor calibration to formulate the MPC problem. In parallel, an RL agent is trained to learn complementary control knowledge that can be exploited to accelerate or enhance the predictive controller while preserving its model-based structure. The proposed framework establishes an experimental benchmark for investigating hybrid MPC-RL strategies for constrained aerodynamic control and their potential to improve real-time performance.
+\end{abstract}
+
+% Use if graphical abstract is present
+%\begin{graphicalabstract}
+%\includegraphics{}
+%\end{graphicalabstract}
+
+% Research highlights
+\begin{highlights}
+\item 
+\item 
+\item 
+\end{highlights}
+
+
+% Keywords
+% Each keyword is seperated by \sep
+\begin{keywords}
+Low-Reynolds aerodynamics \sep Reinforcement Learning \sep Model-Predictive Control \sep Data-Assimilation \sep Reinforcement Twinning 
+\end{keywords}
+
+\maketitle
+
+% Main text
+\section{Introduction}\label{sec_intro}
+%% Context: 
+% less expensive than true flights (even in labs) to develop and validate control algorithms. 
+%% General intro: from drones to VPP
+In recent years, the applications for unmanned aerial vehicles (UAVs) has expanded rapidly across transportation, logistics, environmental monitoring, infrastructure inspection, precision agriculture, and defence.
+The mission diversity led to the development of a wide variety of UAV configurations, from fixed wing, flapping and rotating wings \cite{}. Among the latter category, variable-pitch propeller (VPP) drones have attracted increasing attention due to the additional versatility enabled by continuous propeller-pitch control. This allows to maintain optimal aerodynamic efficiency, control authority, and operational robustness across a wide range of flight and operating conditions \cite{podskedkowski2020,stevenson2020}.
+
+%% VPP challenge: conclude with control
+Although VPP drones build upon the variable-pitch technology developed for conventional aircraft and helicopters \citep{jiang2023,lee2011}, their design is considerably more challenging due to the small size and lightweight constraints of UAVs. Their modelling is complicated by the coupled, non-linear motor-speed and blade-pitch dynamics \cite{henderson2019} and the low-Reynolds aerodynamics flow conditions. The flight control is also challenging as both control actuators drive the thrust modulation, inherently giving rise to a control allocation problem \cite{durham2017}. 
+
+
+
+To circumvent MPC limitations, one increasingly popular idea is to combine it with Reinforcement Learning as they both inherits from dynamic programming, but solve the Bellman equations differently to offer complementary advantages \cite{reiter2026,bertsekas2024}. 
+\cite{reiter2026} proposes a recent review of the hybrid MPC-RL approaches. They classified the the approaches in three categories. The first approach uses the MPC as an expert actor to learn a more general policy. The MPC exert is then used to guide the policy learning, using imitation \cite{}, or to guide the exploration during training, using deviation constraints or switch mechanisms between the policy and the expert \cite{mordatch2014,schulz2024}. 
+
+
+\section{Experimental setup}\label{sec_exp}
+
+This section first describes the test bench used to test the control algorithm and then describes the calibration process of its force measurement sensors. 
+
+\subsection{Testbench description}\label{sec_exp_tesbench}
+
+Figure \ref{fig_setup} presents the experimental setup. The facility comprises two primary subsystems: a fan array located upstream and a wing assembly positioned downstream.
+
+The fan array (Figure \ref{fig_setup_fan})  was custom-built from sixteen axial fan units (\textit{San Ace 80}, Sanyo Denki \cite{sanyodenki_products}) arranged in a 4$\times$4 configuration. Each fan unit has a cross-section of 80$\times$80 $mm^2$ and incorporates two counter-rotating propellers driven by two brushless DC motors. Throughout this article, all propellers were operated at the same rotational speed, producing a free-stream velocity ranging from 5 to 15~m/s, as measured with an anemometer.
+
+
+The wing assembly was designed to result in a geometrically simple, rigid, robust, and easily instrumented test bench, used for the development and evaluation of flow control algorithms.
+As seen in Figure \ref{fig_setup_wing}, the wing was manufactured in PLA, using additive printing, and then covered with a thin aluminium sheet. Its geometry was generated from the airfoil section at 75\% of the span of the Holybro X500 V2 1045 propeller \cite{} which was uniformly scaled by a factor of nine and extruded to a span slightly larger than the fan array width (see Table \ref{tab_airfoil}).
+This scaling allows preserving a low-Reynolds-number regime similar than in the original propeller \cite{} while reaching a sufficiently large thickness to fit a rigid pitching 6mm shaft at the quarter-chord position.
+% Aditionnal justifications on why we care about low-Re? 
+
+The pitching shaft extends along the entire span of the wing and is supported at both ends by roller bearings integrated into the balance assembly. This assembly allow to measure lift, drag, and pitching moment relying on height strain-gauge load cells Quarkzman. % supported by aluminium Bosch profiles.% and connections parts.
+Each load cell incorporate a full Wheatstone bridge and an integrated printed circuit board (PCB) providing signal amplification, filtering, and analog-to-digital conversion via an HX711 chip.
+The resulting measurement range is 1 kg with a nominal sensitivity of 1 mV/V and a sampling frequency of 80 Hz.
+
+The load cells mounting setup is shown in Figure \ref{fig_setup_wing}. Four load cells are mounted on the left side of the wing span and four on the right side. On each side, two load cells are positioned upstream of the wing and two downstream, among which two load cells are oriented horizontally and two vertically. The load cells  aligned parallel to the ground are primarily sensitive to vertical loads, whereas the vertical ones mainly measures horizontal loads. %, with the two sensors rigidly connected by a aluminium L-bracket. 
+
+However, the measurements exhibit significant cross-axis coupling. A vertically or horizontally applied force bends the neighbouring load cell oriented in the orthogonal direction, thereby generating a spurious transverse load and a bending moment. In addition, the load cells are sensitive to aerodynamic and mechanical pitching moments. These two effects are compensated through an extensive calibration procedure that leverages the redundant sensor arrangement (see Section \ref{sec_calibration}).
+
+The wing pitch is varied using a stepper motor connected to the left end of the pitching shaft through a flexible coupling unit that accommodates unavoidable mounting misalignments and reduces parasitic load transmission to the balance assembly. The stepper motor is the NEMA 34HE45-6004S from StepperOnline \cite{stepperonline}, driven by a DM860I controller supplied at 30 V. The driver is configured with micro-stepping to drive the motor with an angular resolution of $\Delta \theta = 0.22$ deg per step. At the opposite end of the shaft, an absolute rotary encoder \cite{} is used to measure the wing pitching angle. 
+
+A Raspberry Pi 5 is used as central control unit, executing the control algorithm while interfacing with the sensing and actuation commands. The Raspberry queries, receives and filters load cell raw data and transforms them into force measurement using a calibration model (Section \ref{sec_calibration}). The Raspberry also communicates with three dedicated microcontrollers in charge of the low-level communications with the encoder, fan array and stepper motor driver. Two Arduino Uno boards interface with the encoder and motor controller, while an ESP32 drives the fan array. This distributed architecture was adopted to reduce the computation load of the Raspberry and hence increase the execution frequency of the control algorithm.
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{|l|c|c|}
+    \hline
+       Variable  & Symbol & Value  \\
+       \hline 
+       Chord       & c & 15 cm \\
+       Thickness   & t& 1 cm \\
+       Span        & b & 35 cm  \\
+       Height      & h & 55 cm  \\
+       Freestream velocity & $U_\infty$ & 5-15 m/s \\
+       Reynolds number  & Re & $(5-16)\cdot10^4$  \\
+       \hline
+    \end{tabular}
+    \caption{Parameters of the low-Reynolds-number airfoil experiment}
+    \label{tab_airfoil}
+\end{table}
+
+\begin{figure*}[!ht]
+    \centering
+
+    \begin{subfigure}{0.95\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/setup1.PNG}
+        \caption{}
+        \label{fig_setup_all}
+    \end{subfigure}
+  \hfill
+    %     \begin{subfigure}{0.6\textwidth}
+    %     \centering
+    %     \includegraphics[width=\textwidth]{figures/setup4.PNG}
+    %     \caption{}
+    %     \label{fig:setup3}
+    % \end{subfigure}
+
+    % \hfill
+
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/setup4.PNG}
+        \caption{}
+        \label{fig_setup_fan}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/setup2.PNG}
+        \caption{}
+        \label{fig_setup_wing}
+    \end{subfigure}
+
+    \caption{(a) Side view of the test bench with the fan array on the left and the wing assembly on the right. (b) Zoom on the fan array composed of 16 fan units and (c) zoom on the wing assembly composed of the wing, height load cells, a stepper motor and an absolute encoder.}
+    \label{fig_setup}
+\end{figure*}
+
+\subsection{Force sensor calibration}\label{sec_calibration}
+
+% The aerodynamic loads are reconstructed from the load-cell signals using 
+The analog signals from the load cells are converted into equivalent force measurements through the affine calibration model:
+
+\begin{equation}\label{eq:calibration}
+\bm{Y}=
+            \begin{bmatrix}
+L \\
+D \\
+M
+\end{bmatrix}
+= \bm{W} \bm{X} + \bm{b}
+\end{equation}
+where $\bm{X}\in \mathbb{R}^{8 \times n_p}$ is the matrix gathering $n_p$ load cell measurements and $\bm{Y}\in \mathbb{R}^{3\times n_p}$ is the matrix stacking the lift, drag and moment. $\bm{W}\in \mathbb{R}^{3 \times 8}$  and $\bm{b}\in \mathbb{R}^{3 \times 1}$ are the weight matrix and the bias vector inferred using a calibration process.
+
+During the calibration, the wing is set to $\alpha = 0^\circ$ and each load cell is sampled $n_p=30$ times for each test to account for measurement noise. First, the load-cell signals $\bm{X}_{r}$ are recorded for this unloaded reference state. Second, known loads are applied independently along the lift, drag, and pitching-moment directions. Lift loads are generated by suspending calibrated masses from the pitching shaft, whereas drag loads are applied through a pulley system that redirects the weight force into the horizontal direction (Figure~\ref{}). Pitching moments are generated by suspending masses from the trailing edge of the wing, which also generate lift force.
+
+For each loading direction, masses ranging from 0 to 250 g are applied in increments of 50 g. The calibration dataset is constructed from all combinations of lift, drag, and moment loadings, resulting in a total of $n_p=1380$ calibration points for each load cell.
+
+The weights are then computed using this input and output datasets ($\bm{X,Y}$ unscaled) using ridge regression. A small $l2$ regularisation was chosen to reduce overfit to the training data set. A 85\%/15\% train-test split results in a Pearson correlation coefficient of 99\%. Figure \ref{fig_calibration} evidences the model fit quality. 
+
+
+In the absence of flow, the lift and drag estimates obtained from \eqref{eq:calibration} should be independent of the wing pitching angle. Only the pitching moment is expected to vary with $\alpha$, owing to the change in the gravitational moment about the quarter-chord point as the wing rotates. Nevertheless, a small angle-dependent bias was observed in the lift and drag estimates due to residual cross-coupling between the load cells. To compensate for this bias, the load-cell signals were recorded in still air for each angle of attack within the operating range, $\alpha\in[-15^\circ,15^\circ]$, and the corresponding still-air lift and drag offsets, $\bm{Y}_0$, were determined using the calibration weights in \eqref{eq:calibration}. These angle-dependent offsets are subsequently subtracted from all measurements acquired in the presence of flow using first- and second-order interpolation functions for the lift and drag, respectively:
+
+
+\begin{equation}\label{eq_calibration_2}
+\bm{Y}
+= \bm{W}^T(\bm{X}-\bm{X}_r) - \bm{Y}_0(\alpha)
+\end{equation}
+
+
+\begin{figure*}[!htbp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figs/calibration.pdf}
+    \caption{Lift and drag measurements compared to imposed lift and drag during the training and testing parts of the calibration process.}
+    \label{fig_calibration}
+\end{figure*}
+
+
+\section{Model definition}
+This section defines the fours models used by the model predictive control described in section \ref{sec_mpc}. Section \ref{sec_aero_model} presents the aerodynamic model used to predict the aerodynamic forces, section \ref{sec_wing_model} defines the dynamical system of the wing pitching motion, fan array, and stepper motor.
+
+
+\subsection{Aerodynamic model}\label{sec_aero_model}
+
+In this work, the flow over the wing is assumed to be quasi-steady, since the aerodynamic time scale is much shorter than the mechanical time scale associated with the wing pitching motion (see Section~\ref{sec_wing_model}). The aerodynamic model consists of polar functions that map the wing pitching angle, $\alpha$, and a surrogate measure of the flow velocity, $d_w$, to the corresponding lift and drag forces:
+\begin{equation}\label{eq_polar}
+\begin{bmatrix}
+L\\
+D
+\end{bmatrix}
+= \Phi(\alpha,d_w),
+\end{equation}
+where $\Phi$ is a bilinear interpolation function constructed from experimental measurements of ($\alpha$, $d_w$), L, and D. In total, the interpolation function relies on 80 lift and drag measurements obtained on regular grid made of five duty-cycle values, $d_w =\{30,35,40,45,50\}$ \% and 16 wing angles spanning $\alpha =[-15^\circ;15^\circ]$ by 2 degrees increment. This grid resolution yields interpolation errors below 2~g while keeping the total measurement time sufficiently short to permit repeated measurements, which were necessary to compensate for load-cell drift. The polar model is shown in Figure \ref{fig_polar} showing the expected linear and the second order trend for the lift and drag respectively.
+
+\begin{figure*}[!hb]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figs/polar.pdf}
+    \caption{Lift (left) and drag (right) polars for $D =\{30,35,40,45,50\}$ \% and $\alpha =[-15^\circ;15^\circ]$ by 2 degrees increment.}
+    \label{fig_polar}
+\end{figure*}
+
+
+\subsection{Fan array model}\label{sec_fan}
+As discussed in Section \ref{sec_exp_tesbench}, the fan array is composed of sixteen fans, each rotating at an identical speed driven by a brushless DC motor. Their rotation speed is controlled by a PWM signal sent by the microcontrollers. The fan array modelled as a model converting an input PWM speed controller signal, which is the second control action of the problem, to a flow velocity felt by the wing. In the current design of the setup, no flow measure exist so we approximate the flow behaviour using the normalised measured forces from the load cells.
+The model is hence a map between the input PWM $D_f$ to an pseudo-PWM $D_w$, felt by the wing. We approximate this dynamical system as a first order system: 
+\begin{equation}\label{eq_fan}
+d_{w,k+1} = d_{w,k} + \frac{\Delta t}{\Delta \tau(d_{f,k})}
+\left(
+d_{f,k}-d_{w,k}
+\right)
+\end{equation}
+where $\tau(\Delta d_{f,k})$ is the time constant that depends on the fan duty cycle increment. Its expression is calibrated using experimental data and is further discussed in Section \ref{}.
+
+
+\subsection{Stepper motor model}
+The stepper motor motor angle $\theta$ evolves by small angle increments defined by the motor resolution $\Delta\theta_0$ (Section \ref{sec_exp_tesbench}). Its discrete-time dynamic model is:
+ \begin{equation}\label{eq_motor}
+\theta_{k+1} = \theta_{k} + \Delta\theta_0\, s_k
+\end{equation}
+Note that this model assumes that $\Delta\theta_0$ is sufficiently small so that the electromechanical dynamics of the motor is ignored. 
+$s_k\in \{-1,0,1\}$ is a discrete-valued variable, corresponding to a backward step, no motion, and a forward step, respectively and is used as one control action in Section \ref{sec_}.
+
+
+\subsection{Wing model}
+
+As described in Section~\ref{sec_exp}, the stepper motor drives the wing through a flexible shaft coupling. The coupling is modeled as a torsional spring–damper element. Applying the angular momentum balance about the pitching axis yields a second-order ordinary differential equation relating the stepper motor angle, $\theta$, to the wing pitching angle, $\alpha$. The equation is discretized using the explicit Euler method:
+
+\begin{equation}\label{eq_wing}
+\begin{cases}
+\dot{\alpha}_{k+1}
+=
+\dot{\alpha}_{k}
++
+\Delta t
+\left(
+-a_1\dot{\alpha}_{k}
+-a_0\alpha_{k}
++b_1\dot{\theta}_{k}
++b_0\theta_{k}
+\right) \\
+\alpha_{k+1}
+=
+\alpha_{k}
++
+\Delta t\,\dot{\alpha}_{k}
+\end{cases}
+\end{equation}
+where the aerodynamic torque contribution is ignored. The coefficients $a_0,a_1,b_0,b_1$ incorporate the wing inertia, the bearing friction coefficient and the coupling joint damping and stiffness coefficients. 
+These coefficients are identified from the wing pitching response to step inputs applied to the stepper motor.
+The applied motor steps are $\Delta \theta = \pm[5,10,15]$ deg with an angular velocity o $112.5$ deg/s, while the resulting wing angle is measured using the absolute encoder. For each of the six experiments, \eqref{eq_wing} is transformed into the Laplace domain to obtain the transfer function in canonical form:
+\begin{equation} \label{eq_dyn_can_lap}
+G(s) = \frac{\alpha(s)}{\theta(s)} = \frac{b_1s + w_n^2}{s^2+2\zeta\omega_ns+\omega_n^2}
+\end{equation}
+where the unknown parameter vector is $\bm{w}_p=[\zeta,\omega_n,b_1]$. The model parameters are estimated independently for each of the six experiments and the final parameter values are obtained by averaging the resulting estimates. The identified parameters and the corresponding model validation are presented in Section \ref{model_assimilation}.
+
+\section{Methodology}
+
+\subsection{Control problem}
+ 
+The controller objective is to track a time-varying aerodynamic metric. Two control problems are considered in this work: (i) lift $L$ and (ii) aerodynamic-efficiency $L/D$ tracking. 
+For the former, the control objective is formulated as the minimization of the quadratic cost stage cost:
+
+\begin{equation}\label{eq_stage_cost}
+l(\bm{x}_k,\bm{a}_k) =
+\left(L_k(\bm{x}_k,\bm{a}_k)-L_{\mathrm{ref},k}\right)^2
++
+w_{\alpha}\alpha_k^2
++
+w_{d}d_{w,k}^2, \\\
++
+w_{d0}(s_k-s_{k-1})^2
++
+w_{d1}(d_k-d_{k-1}),
+\end{equation}
+
+where the first term penalizes deviation from the reference lift $L_{\mathrm{ref},k}$ which is shown in Figure \ref{fig_lref} for an episode of $t_f=15$ s.
+The second and third terms act as regularization terms, penalizing large pitch angles and fan actuation levels, respectively. The fourth and fifth terms penalize successive changes in the control inputs, thereby discouraging actuator chattering. The stage cost depends then on the control action vector 
+$
+\bm{u}_k=
+\begin{bmatrix}
+s_k\
+d_{f,k}
+\end{bmatrix},
+$
+and the system state defined as
+$
+\bm{x}_k=
+\begin{bmatrix}
+\alpha_k\
+\dot{\alpha}_k\
+\theta_k
+\end{bmatrix}
+$.
+
+For one complete episode, the controller seeks to optimise the cost function defined as: 
+
+\begin{equation}\label{eq_cost}
+    J = \sum_{k=0}^{N}l_k,
+\end{equation}
+where $N$ is the number of time steps per episode.  
+\begin{figure*}[!ht]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figs/lref.pdf}
+    \caption{Reference lift to be tracked in the control allocation problem}
+    \label{fig_lref}
+\end{figure*}
+
+\subsection{Model predictive control} \label{sec_MPC}
+
+In a classical MPC formulation, the cost function \eqref{eq_cost} is minimized over a finite prediction horizon by repeatedly solving the constrained optimal control problem:
+
+\begin{equation}
+\label{eq_mpc_problem}
+\begin{aligned}
+\min_{{u_{k+i|k}}{i=0}^{N_c-1}} \quad
+& \sum_{i=0}^{Nc}
+l(x_{k+i|k},u_{k+i|k})
++V_f(x_{k+N|k}),
+\end{aligned}
+\end{equation}
+
+subject to:
+\begin{subequations}
+\label{eq_mpc_constraints}
+\begin{align}
+x_{k|k} &= x_k \\
+x_{k+i+1|k} &= f(x_{k+i|k},u_{k+i|k}),
+\qquad i=0,\dots,N-1 \\
+u_{k+i|k} &=
+\begin{bmatrix}
+s_{k+i|k}\\
+d_{k+i|k}
+\end{bmatrix} \\
+s_{k+i|k} &\in \{-1,0,1\} \\
+30 \le d_{k+i|k} &\le 50 \\
+\theta_{k+i+1|k} &\text{ follows \eqref{eq_motor}} \\
+\alpha_{k+i+1|k} &\text{ follows \eqref{eq_wing}} \\
+d_{w,k+i+1|k} &\text{ follows \eqref{eq_fan}} \\
+L_{k+i|k},D_{k+i|k} &\text{ follow \eqref{eq_polar}}
+\end{align}
+\end{subequations}
+where $V_f$ is the terminal cost function adding the stage cost not included due to the truncation of \ref{eq_cost}
+
+The optimization problem is solved at every control instant ûsing LFBGS following the receding-horizon principle. Only the first control action is applied to the fans array an stepper motor, after which new force and encoder measurements are acquired, the prediction horizon is shifted forward by one sampling period, and the optimization is solved again using the previous solution as a warm start. The algorithm is summarised in Algorithm \ref{alg_mpc}.
+
+
+Since the motor command is restricted to the discrete set $s\in\{-1,0,1\}$, the optimization is performed over a continuous relaxation and the first optimized command is rounded before being transmitted to the stepper motor driver. The fan duty cycle remains a continuous optimization variable bounded by the actuator limits.
+
+\subsection{Reinforcement learning} \label{sec_RL}
+\subsection{Reinforcement learning}
+\label{sec:reinforcement_learning}
+
+A deep Q-network (DQN) controller was implemented to learn lift tracking directly on the experimental setup. The state vector is defined as
+%
+\begin{equation}
+    \boldsymbol{s}_k =
+    \begin{bmatrix}
+        L_k-L_{\mathrm{ref},k} & U_k & \theta_k
+    \end{bmatrix}^{\mathrm{T}},
+\end{equation}
+%
+where \(L_k\) is the measured lift, \(L_{\mathrm{ref},k}\) the reference lift, \(U_k\) the fan duty cycle, and \(\theta_k\) the wing pitch angle. The state variables are scaled before being supplied to a fully connected neural network containing two hidden layers of 128 neurons with ReLU activation functions.
+
+The discrete action space combines a pitch command with a fan command. Pitch actions are defined by the motor direction and number of steps, while the fan duty cycle ranges from \(30\%\) to \(50\%\) in increments of \(2\%\). This results in a total of 77 possible actions. The reward penalizes the squared lift-tracking error and large pitch angles:
+%
+\begin{equation}
+    r_k =
+    -\frac{
+        w_e\left(L_k-L_{\mathrm{ref},k}\right)^2
+        +w_\theta\theta_k^2
+    }{1000},
+\end{equation}
+%
+where \(w_e=1\) and \(w_\theta=10^4\). The pitch penalty prevents the controller from approaching the prescribed angular limits.
+
+The transitions are stored in a replay buffer containing 700 samples. The Q-network is trained using mini-batches of 64 samples and the temporal-difference target
+%
+\begin{equation}
+    y_k =
+    r_k+\gamma
+    \max_{a'}Q_{\mathrm{target}}
+    \left(\boldsymbol{s}_{k+1},a'\right),
+\end{equation}
+%
+with a discount factor \(\gamma=0.99\). A separate target network is updated smoothly using \(\tau=0.005\), while the main network is optimized using Adam with a learning rate of \(10^{-4}\). Training is performed over 60 episodes of 15~s, with 70 gradient updates after each episode. Exploration is initially achieved through randomly selected admissible actions and is progressively replaced by the greedy policy. The network producing the highest cumulative reward is retained for subsequent evaluation.
+
+\begin{algorithm}[t]
+\caption{Deep Q-Network training}
+\label{alg_dqn}
+\begin{algorithmic}[1]
+
+\For{episode $i = 1$ to $N_{\mathrm{ep}}$}
+
+\State \textbf{Initialisation:}
+
+% Initialise the system state.
+
+% Initialise the timing parameters:
+% measurement sampling period $\Delta T_{sc}$, measurement duration $\Delta T_{meas}$ and control period $dt_c$.
+
+% Initialise the control action table
+% \[
+% \mathcal{T}\in\mathbb{R}^{N_a\times3},
+% \]
+% whose rows contain the stepper motor command
+% $s\in\{-1,0,1\}$,
+% its application duration
+% $d\in[dt,n\,dt]$,
+% and the fan duty cycle $D$.
+
+\If{adaptive exploration is enabled}
+    \State Update the learning rate
+    \[
+    \alpha_i
+    =
+    \eta_Q
+    \left(
+    20(1-e^{-0.2i})+1
+    \right).
+    \]
+\EndIf
+
+\For{time step $k=1$ to $N_{\mathrm{steps}}$}
+
+    \State Compute the current time inside the sampling period
+    \[
+    t_r=t_k \bmod \Delta T_{sc}.
+    \]
+
+    \If{$t_r\geq\Delta T_{sc}-\Delta T_{meas}$}
+
+        \State \textit{Force measurement}:
+        \State \hspace{\algorithmicindent} Measure the lift $L_k$ using the load cells.
+        \State \hspace{\algorithmicindent} Evaluate the reference lift
+        $
+        L_k^{\mathrm{ref}}
+        =
+        L^{\mathrm{ref}}(t_k).
+        $
+
+        \State \textit{Observation update}:
+        \State \hspace{\algorithmicindent} Build the observation vector
+        $
+        o_k
+        =
+        \left[
+        L_k-L_k^{\mathrm{ref}},
+        D_{\mathrm{delay}},
+        \theta_w
+        \right].
+        $
+
+        \State \textit{Action selection}:
+
+        \If{exploration episode}
+            \State \hspace{\algorithmicindent} Select a random action index
+            $
+            a_k=\mathrm{rand}(0,N_a).
+            $
+        \Else
+            \State \hspace{\algorithmicindent} Select the greedy action
+            $
+            a_k=\arg\max Q(o_k).
+            $
+        \EndIf
+
+        \State \hspace{\algorithmicindent} Decode the control action
+        \[
+        (s_k,d_k,D_k)
+        =
+        \mathcal{T}(a_k).
+        \]
+
+        \State \textit{Reward computation}:
+        \State \hspace{\algorithmicindent} Compute
+        \[
+        r_k
+        =
+        -\frac{
+        w_e(L_k-L_k^{\mathrm{ref}})^2
+        +
+        w_s(\Delta s_{k-1})^2
+        +
+        w_U(\Delta D_{k-1})^2
+        +
+        w_\theta\theta_w^2
+        }{R_{\mathrm{scale}}}.
+        \]
+
+        \State \textit{Replay buffer update}:
+        \State \hspace{\algorithmicindent} Store the transition
+        $
+        (o_{k-1},a_{k-1},r_k,o_k).
+        $
+
+        \State \hspace{\algorithmicindent} Update the previous observation and action.
+
+    \EndIf
+
+    \If{$t_r-t_{r,c}>dt_c$}
+
+        \If{the number of control intervals since the last action is smaller than $d_k$}
+            \[
+            u=s_k.
+            \]
+        \Else
+            \[
+            u=0.
+            \]
+        \EndIf
+
+        \State Send $u$ to the stepper motor and $D_k$ to the fan array.
+
+    \EndIf
+
+\EndFor
+
+\State Update the Q-network $n$ times using the ADAM optimizer.
+
+\EndFor
+
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Reinforcement twinned MPC} \label{sec_RT}
+
+\clearpage
+
+
+\begin{algorithm}[t]
+\caption{Closed loop Model Predictive Control}
+\label{alg_mpc}
+\begin{algorithmic}[1]
+
+
+\State \textbf{Initialisation:} 
+
+Warm start control the control sequence:
+\[
+\bm{U}_w
+=
+\left[
+\bm{0}^{\top},
+\;
+d_{\min}\bm{1}^{\top}
+\right] \quad \text{with } \bm{0},\bm{1}\in \mathbb{R}^{N_{c}}.
+ \]
+
+Initialise the State vector: \[
+\bm{x}^{0}
+= [0,0,0] \]
+
+Measure starting time $t_k$
+
+\While{$t_k < t_f$}
+    \State \textit{Force measurement}:
+        \State \hspace{\algorithmicindent} Sample n times the eight load cells $\bm{X}_k$.
+        \State \hspace{\algorithmicindent} Compute the forces $\bm{F}_k$ with \eqref{eq_calibration_2}.
+        \State \hspace{\algorithmicindent} Apply the outliers and low-pass filters \eqref{}.
+    \State \textit{Control action prediction}:
+    \State \hspace{\algorithmicindent} Solve the finite-horizon optimization problem
+    \[
+    \bm{U}_k^\star
+    =
+    \arg\min_{\bm{U}}
+    J(\bm{U})
+    \text{ subject to 
+    \eqref{eq_motor},
+    \eqref{eq_wing},
+    \eqref{eq_fan},
+    and
+    \eqref{eq_polar}.} \]
+
+    \State \textit{Control action}:
+    \State \hspace{\algorithmicindent} Apply the first control action $\bm{u}_k$ to the stepper motor and the fan array:
+
+  \[
+    \bm{u}_k=
+    \operatorname{clip}
+    \!\left(
+    \begin{bmatrix}
+    \operatorname{round}(s_k^\star)\\
+    D_k^\star
+    \end{bmatrix}
+    \right).
+    \]
+
+    \State \textit{State update}
+    \State \hspace{\algorithmicindent} Update the measured state $\bm{x}_k$ using the encoder and \eqref{eq_motor}.
+    \State \hspace{\algorithmicindent} Use \eqref{eq_fan} to update fan delay and fan buffer
+
+    \State \textit{Warmstart update}
+    \State \hspace{\algorithmicindent} Shift $\bm{U}_k^\star$ by one control interval to initialise the warm start for the next optimization.
+
+    \State Measure current time $t_k$
+
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{Open-loop Model Predictive Control}
+\label{alg_mpc_ol}
+\begin{algorithmic}[1]
+
+\State \textbf{Initialisation:}
+
+Warm-start the control sequence
+\[
+\bm{U}_w=
+\left[
+\bm{0}^{\top},
+\;
+d_{\min}\bm{1}^{\top}
+\right].
+\]
+
+Initialise the state vector
+\[
+\bm{x}^{0}=[0,0,0].
+\]
+
+Measure the initial time $t_0$.
+
+\While{$t_k<t_f$}
+
+    \State \textcolor{blue}{\textit{Control action prediction}:}
+    \State \hspace{\algorithmicindent}Solve the finite-horizon optimization problem
+   \[
+    \bm{U}_k^\star
+    =
+    \arg\min_{\bm{U}}
+    J(\bm{U})
+    \text{ subject to 
+    \eqref{eq_motor},
+    \eqref{eq_wing},
+    \eqref{eq_fan},
+    and
+    \eqref{eq_polar}.} \]
+
+    \State \textit{Control action ans state prediction}:
+    \State \hspace{\algorithmicindent} \textcolor{blue}{Apply the first control action to \eqref{eq_motor}, \eqref{eq_wing} and, \eqref{eq_fan}}
+    \[
+    \bm{u}_k=
+    \operatorname{clip}
+    \!\left(
+    \begin{bmatrix}
+    \operatorname{round}(s_k^\star)\\
+    D_k^\star
+    \end{bmatrix}
+    \right).
+    \]
+
+    \State \textit{Warm-start update}
+    \State \hspace{\algorithmicindent} Shift the optimal control sequence $\bm{U}_k^\star$ by one control interval to initialise the warm-start sequence $\bm{U}_w$.
+
+    \State Advance the prediction time $t_k$.
+
+\EndWhile
+
+\State \textcolor{blue}{Save the complete control sequence $\{\bm{u}_k\}_{k=0}^{N-1}$ and replay it on the experimental setup.}
+
+\end{algorithmic}
+\end{algorithm}
+
+
+
+
+\begin{algorithm}[t]
+\caption{Closed loop Model Predictive Control with model correction}
+\label{alg_mpc}
+\begin{algorithmic}[1]
+
+
+\State \textbf{Initialisation:} 
+
+Warm start control the control sequence:
+\[
+\bm{U}_w
+=
+\left[
+\bm{0}^{\top},
+\;
+d_{\min}\bm{1}^{\top}
+\right] \quad \text{with } \bm{0},\bm{1}\in \mathbb{R}^{N_{c}}.
+ \]
+
+Initialise the State vector:
+\[
+\bm{x}^{0}
+= [0,0,0]
+\]
+
+Initialise the disturbance estimate:
+\[
+\hat d_0=0.
+\]
+
+Measure starting time $t_k$
+
+\While{$t_k < t_f$}
+
+    \State \textit{Force measurement}
+    \State \textit{Model correction}:
+        \color{blue}
+        \State \hspace{\algorithmicindent} Compute the predicted lift
+        \[
+        L_{\mathrm{model},k}
+        =
+        \Phi(\theta_{w,k},D_{w,k}).
+        \]
+        \State \hspace{\algorithmicindent} Compute the lift prediction error
+        \[
+        e_k
+        =
+        L_{\mathrm{meas},k}
+        -
+        L_{\mathrm{model},k}.
+        \]
+        \State \hspace{\algorithmicindent} Update the disturbance estimate
+        \[
+        \hat b_k
+        =
+        (1-K)\hat b_{k-1}
+        +
+        Ke_k.
+        \]
+      \color{black}
+    \State \textit{Control action prediction}:
+    \State \hspace{\algorithmicindent} Solve the finite-horizon optimization problem
+    \[
+    \bm{U}_k^\star
+    =
+    \arg\min_{\bm{U}}
+    J(\bm{U})
+    \text{ subject to
+    \eqref{eq_motor},
+    \eqref{eq_wing},
+    \eqref{eq_fan},
+    and
+    \eqref{eq_polar} using } \hat b_k.
+    \]
+
+    \State \textit{Control action}:
+    \State \hspace{\algorithmicindent} Apply the first control action $\bm{u}_k$ to the stepper motor and the fan array:
+
+    \[
+    \bm{u}_k=
+    \operatorname{clip}
+    \!\left(
+    \begin{bmatrix}
+    \operatorname{round}(s_k^\star)\\
+    D_k^\star
+    \end{bmatrix}
+    \right).
+    \]
+
+    \State \textit{State update}
+    \State \hspace{\algorithmicindent} Update the measured state $\bm{x}_k$ using the encoder and \eqref{eq_motor}.
+    \State \hspace{\algorithmicindent} Use \eqref{eq_fan} to update fan delay and fan buffer.
+
+    \State \textit{Warmstart update}
+    \State \hspace{\algorithmicindent} Shift $\bm{U}_k^\star$ by one control interval to initialise the warm start for the next optimization.
+
+    \State Measure current time $t_k$
+
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{Closed loop Model Predictive Control with Kalman filtering}
+\label{alg_mpc}
+\begin{algorithmic}[1]
+
+
+\State \textbf{Initialisation:} 
+
+Warm start control the control sequence:
+\[
+\bm{U}_w
+=
+\left[
+\bm{0}^{\top},
+\;
+d_{\min}\bm{1}^{\top}
+\right] \quad \text{with } \bm{0},\bm{1}\in \mathbb{R}^{N_{c}}.
+ \]
+
+Initialise the State vector: $
+\bm{x}^{0}
+= [0,0,0]
+$
+
+Initialise the Kalman state and covariance:
+\[
+\hat{\bm{x}}_{\mathrm{EKF}}^{0}
+=
+\begin{bmatrix}
+d_{w,0}\\
+\hat{d}_0
+\end{bmatrix},
+\qquad
+\bm{P}_0.
+\]
+
+Measure starting time $t_k$
+
+\While{$t_k < t_f$}
+    \State \textit{Force measurement}
+
+    \State \textcolor{blue}{\textit{Kalman measurement update}:}
+        \State \hspace{\algorithmicindent}\textcolor{blue}{Compute the predicted lift}
+        \[
+        \hat{L}_{k|k-1}
+        =
+        \Phi_L\!\left(\alpha_k,\hat{D}_{w,k|k-1}\right)
+        +
+        \hat{b}_{k|k-1}.
+        \]
+        \State \hspace{\algorithmicindent} \textcolor{blue}{Compute the innovation}
+         \[
+        \tilde{L}_k
+        =
+        L_k-\hat{L}_{k|k-1}.
+        \]
+        \State \hspace{\algorithmicindent}\textcolor{blue}{Update the estimated fan state, disturbance and covariance using the Kalman gain}
+        \[
+        \hat{\bm{x}}_{\mathrm{EKF},k|k}
+        =
+        \hat{\bm{x}}_{\mathrm{EKF},k|k-1}
+        +
+        \bm{K}_k\tilde{L}_k.
+        \]
+
+    \State \textit{Control action prediction}:
+    \State \hspace{\algorithmicindent} Solve the finite-horizon optimization problem
+    \[
+    \bm{U}_k^\star
+    =
+    \arg\min_{\bm{U}}
+    J(\bm{U})
+    \text{ subject to 
+    \eqref{eq_motor},
+    \eqref{eq_wing},
+    \eqref{eq_fan},
+    and
+    \eqref{eq_polar}.}
+    \]
+
+    \State \textit{Control action}:
+    \State \hspace{\algorithmicindent} Apply the first control action $\bm{u}_k$ to the stepper motor and the fan array:
+
+
+    \State \textit{State update}
+    \State \hspace{\algorithmicindent} Update the measured state $\bm{x}_k$ using the encoder and \eqref{eq_motor}.
+
+    \State \textcolor{blue}{\textit{Kalman prediction}:}
+        \State \hspace{\algorithmicindent}\textcolor{blue}{Use \eqref{eq_fan} and the applied fan command to predict the effective fan state}
+        \[
+        \hat{d}_{w,k+1|k}
+        =
+        \hat{d}_{w,k|k}
+        +
+        \frac{\Delta t_k}{\tau_k}
+        \left(
+        d_k-\hat{d}_{w,k|k}
+        \right).
+        \]
+        \State \hspace{\algorithmicindent}\textcolor{blue}{Propagate the disturbance:}
+        \[
+        \hat{b}_{k+1|k}
+        =
+        \hat{b}_{k|k}.
+        \]
+        \State \hspace{\algorithmicindent}\textcolor{blue}{Update the Kalman covariance}
+        \[
+        \bm{P}_{k+1|k}
+        =
+        \bm{A}_k
+        \bm{P}_{k|k}
+        \bm{A}_k^\top
+        +
+        \bm{Q}_k.
+        \]
+    \State \textit{Warmstart update}
+    \State \hspace{\algorithmicindent} Shift $\bm{U}_k^\star$ by one control interval to initialise the warm start for the next optimization.
+
+    \State Measure current time $t_k$
+
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+
+% To print the credit authorship contribution details
+\printcredits
+
+%% Loading bibliography style file
+%\bibliographystyle{model1-num-names}
+\bibliographystyle{cas-model2-names}
+
+% Loading bibliography database
+\bibliography{cas-refs}
+
+% Biography
+%\bio{}
+% Here goes the biography details.
+%\endbio
+
+%\bio{pic1}
+% Here goes the biography details.
+%\endbio
+
+\end{document}
+
