@@ -83,13 +83,13 @@ class AerodynamicModel:
         from UTILS.utils import loadPolarData
 
         weight_candidates = (
-            repository_root / "calibration_data" / "weight_output"
+            repository_root / "../calibration_data" / "weight_output"
             / f"CALIBRATION_{weight_calibration}",
             repository_root / "Post processing" / "weight_output"
             / f"CALIBRATION_{weight_calibration}",
         )
         polar_candidates = (
-            repository_root / "calibration_data" / f"polar_{polar_calibration}",
+            repository_root / "../calibration_data" / f"polar_{polar_calibration}",
             repository_root / "DIOGENIS" / f"polar_{polar_calibration}",
         )
         weight_directory = next(
