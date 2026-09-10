@@ -9,7 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gliding_mpc import (
+from gliding_mpc_lib import (
     AerodynamicModel,
     DroneDynamics,
     DroneParameters,

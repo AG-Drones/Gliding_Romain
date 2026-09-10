@@ -1,8 +1,0 @@
-th = 1.5
-dT_sc_control = 0.2
-maxiter = 20
-tol = 0.01
-Q_SOLVER = lfbgs
-w_alpha = 0.05
-w_U = 0
-tau = 2.6
