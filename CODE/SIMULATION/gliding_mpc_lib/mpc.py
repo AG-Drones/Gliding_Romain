@@ -45,6 +45,8 @@ class GlidingMPC:
         self.course = course
         if fixed_fan_duty_percent is None and course is not None:
             fixed_fan_duty_percent = course.fixed_fan_duty_percent
+        if fixed_fan_duty_percent is None:
+            fixed_fan_duty_percent = 35.0
         self.fixed_fan_duty_percent = fixed_fan_duty_percent
         if fixed_fan_duty_percent is not None and not (
             fan.parameters.minimum_duty_percent <= fixed_fan_duty_percent
@@ -75,14 +77,17 @@ class GlidingMPC:
                       motor_pulse, wind_velocity):
         """Shared plant/prediction step; keep fan and angle conventions identical."""
         wing_next = self.wing.step(wing_state, motor_pulse)
-        speed, _, _ = self.drone.relative_flow(drone_state, wind_velocity)
-        fan_command = (self.fan.duty_from_airspeed(speed)
-                       if self.fixed_fan_duty_percent is None
-                       else jnp.asarray(self.fixed_fan_duty_percent))
+        fan_command = jnp.asarray(self.fixed_fan_duty_percent)
         duty_next, history_next = self.fan.step(fan_command, fan_duty, fan_history)
-        lift, drag = self.aerodynamics.forces(duty_next, wing_next[0])
-        drone_next = self.drone.step(drone_state, lift, drag, wind_velocity)
+        fan_speed = self.fan.airspeed_from_duty(duty_next)
+        speed, _, _ = self.drone.relative_flow(fan_speed, wind_velocity)
+        lift, drag = self.aerodynamics.forces_in_wind(duty_next, wing_next[0], fan_speed, speed)
+        drone_next = self.drone.step(drone_state, lift, drag, wind_velocity, fan_speed)
         return drone_next, wing_next, duty_next, history_next, lift, drag
+
+    def relative_flow(self, fan_duty, wind_velocity):
+        """Use the same actual facility flow for prediction and diagnostics."""
+        return self.drone.relative_flow(self.fan.airspeed_from_duty(fan_duty), wind_velocity)
 
     def solve(
         self,
@@ -184,12 +189,12 @@ class GlidingMPC:
                 drone_state, wing_state, fan_duty, fan_history, motor_pulse, wind_estimate
             )
             if self.course is None:
-                relative_speed, _, _ = self.drone.relative_flow(drone_state, wind_estimate)
+                relative_speed, _, _ = self.relative_flow(fan_duty_next, wind_estimate)
                 stage_cost = self._stage_cost(
                     drone_state_next, wing_state_next[0], relative_speed, target_state
                 )
             else:
-                _, tangent, _ = self.drone.relative_flow(drone_state_next, wind_estimate)
+                _, tangent, _ = self.relative_flow(fan_duty_next, wind_estimate)
                 gamma = jnp.arctan2(tangent[1], tangent[0])
                 stage_cost = (
                     self.course.tracking_cost(drone_state_next)

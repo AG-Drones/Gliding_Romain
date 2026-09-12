@@ -41,7 +41,7 @@ class SimulationParameters:
 class DroneParameters:
     """Parameters of the virtual 2-D point-mass glider."""
 
-    mass_kg: float = 0.050
+    mass_kg: float = 0.030
     gravity_m_s2: float = 9.80665
     minimum_airspeed_m_s: float = 5.0
     maximum_airspeed_m_s: float = 15.0

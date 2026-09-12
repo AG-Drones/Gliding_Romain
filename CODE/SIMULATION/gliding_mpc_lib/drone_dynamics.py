@@ -21,18 +21,23 @@ class DroneDynamics:
             dtype=jnp.float32,
         )
 
-    def relative_flow(self, state, wind_velocity):
-        """Return total relative speed and wind-axis unit vectors."""
-        air_relative_velocity = state[2:4] - wind_velocity
-        speed = jnp.linalg.norm(air_relative_velocity)
-        safe_speed = jnp.maximum(speed, 1.0e-4)
-        tangent = air_relative_velocity / safe_speed  #drag direction
+    def relative_flow(self, fan_speed_m_s, wind_velocity):
+        """Facility flow, independent of virtual velocity; positive wind x is tailwind."""
+        air_relative_velocity = jnp.stack([fan_speed_m_s, jnp.zeros_like(fan_speed_m_s)]) - wind_velocity
+        # Regularize before sqrt so autodiff remains finite at cancelled flow.
+        speed_squared = jnp.sum(air_relative_velocity**2)
+        safe_speed = jnp.sqrt(jnp.maximum(speed_squared, 1.0e-8))
+        speed = jnp.where(speed_squared > 1.0e-8, safe_speed, 0.0)
+        # Direction is undefined at rest; a horizontal fallback also keeps
+        # atan2 in the MPC's angle penalties differentiable. Loads are zero.
+        tangent = jnp.where(speed_squared > 1.0e-8,
+                            air_relative_velocity / safe_speed, jnp.asarray([1.0, 0.0]))
         normal = jnp.stack([-tangent[1], tangent[0]]) # lift direction
         return speed, tangent, normal
 
-    def step(self, state, lift_n, drag_n, wind_velocity):
+    def step(self, state, lift_n, drag_n, wind_velocity, fan_speed_m_s):
         """Advance ground-relative motion using measured aerodynamic forces."""
-        _, tangent, normal = self.relative_flow(state, wind_velocity)
+        _, tangent, normal = self.relative_flow(fan_speed_m_s, wind_velocity)
         aerodynamic_force = -drag_n * tangent + lift_n * normal
         acceleration = aerodynamic_force / self.parameters.mass_kg
         acceleration = acceleration + jnp.asarray(

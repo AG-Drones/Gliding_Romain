@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gliding_mpc import (
+from gliding_mpc_lib import (
     AerodynamicModel, DroneDynamics, DroneParameters, FanArrayDynamics,
     FanParameters, GlidingMPC, MPCParameters, MPCWeights, Obstacle,
     ObstacleCourse, SimulationParameters, WingActuatorDynamics, WingParameters,
@@ -91,7 +91,7 @@ def test_course_cost_is_jittable_differentiable_and_not_a_fixed_target_cost():
     np.testing.assert_allclose(near, far)
 
 
-def test_fixed_fan_does_not_follow_drone_speed_and_legacy_still_does():
+def test_fan_never_follows_drone_speed():
     for fixed in (None, 35.0):
         controller = make_controller(fixed_duty=fixed)
         duty = jnp.asarray(35.0)
@@ -101,33 +101,30 @@ def test_fixed_fan_does_not_follow_drone_speed_and_legacy_still_does():
                                               controller.wing.initial_state(), duty,
                                               controller.fan.initial_history(duty), 0.0, jnp.zeros(2))
             values.append(float(result[2]))
-        if fixed is None:
-            assert values[0] < values[1]
-        else:
-            np.testing.assert_allclose(values, 35.0)
+        np.testing.assert_allclose(values, 35.0)
 
 
-def test_default_builder_preserves_landing_mode_and_trim_rejects_unreachable_lift():
+def test_default_builder_and_unreachable_trim_fallback():
     *_, controller = build_models(".", use_synthetic_polar=True)
     assert controller.course is None
-    assert controller.fixed_fan_duty_percent is None
+    assert controller.fixed_fan_duty_percent == 35.0
     state = jnp.asarray([0, 10, 6, 0])
     assert float(controller._terminal_cost(state, state)) == 0
     assert float(controller._terminal_cost(state, state.at[0].set(10))) > 0
     heavy_drone = replace(controller.drone, parameters=DroneParameters(mass_kg=100))
-    with pytest.raises(ValueError, match="Cannot trim"):
-        trimmed_wing_state(controller.aerodynamics, 32.0, controller.wing, heavy_drone)
+    fallback = trimmed_wing_state(controller.aerodynamics, 32.0, controller.wing, heavy_drone)
+    np.testing.assert_allclose(fallback[0], controller.wing.parameters.maximum_alpha_rad)
 
 
-def test_course_builder_supports_fixed_and_original_fan_modes():
+def test_course_builder_defaults_to_independent_fan():
     *_, fixed = build_models(".", True, scenario="obstacles")
     *_, relative = build_models(".", True, scenario="obstacles",
                                 course=ObstacleCourse(fixed_fan_duty_percent=None))
     assert fixed.fixed_fan_duty_percent == 35.0
-    assert relative.fixed_fan_duty_percent is None
+    assert relative.fixed_fan_duty_percent == 35.0
 
 
-def test_legacy_plant_step_is_unchanged():
+def test_plant_uses_lagged_fan_speed_for_wind_loads_and_direction():
     controller = make_controller()
     state = jnp.asarray([0., 10., 8., -0.3])
     wing = jnp.asarray([0.1, 0.0, 0.1])
@@ -135,10 +132,11 @@ def test_legacy_plant_step_is_unchanged():
     history = controller.fan.initial_history(duty)
     wind = jnp.asarray([0.3, -0.1])
     wing_next = controller.wing.step(wing, 1.0)
-    speed, _, _ = controller.drone.relative_flow(state, wind)
-    duty_next, history_next = controller.fan.step(controller.fan.duty_from_airspeed(speed), duty, history)
-    lift, drag = controller.aerodynamics.forces(duty_next, wing_next[0])
-    state_next = controller.drone.step(state, lift, drag, wind)
+    duty_next, history_next = controller.fan.step(jnp.asarray(35.), duty, history)
+    fan_speed = controller.fan.airspeed_from_duty(duty_next)
+    speed, _, _ = controller.drone.relative_flow(fan_speed, wind)
+    lift, drag = controller.aerodynamics.forces_in_wind(duty_next, wing_next[0], fan_speed, speed)
+    state_next = controller.drone.step(state, lift, drag, wind, fan_speed)
     result = controller.advance_model(state, wing, duty, history, 1.0, wind)
     for expected, actual in zip((state_next, wing_next, duty_next, history_next, lift, drag), result):
         np.testing.assert_allclose(actual, expected, atol=1e-7)
@@ -155,9 +153,13 @@ def test_invalid_course_is_rejected(kwargs):
         ObstacleCourse(**kwargs)
 
 
-def test_synthetic_course_finishes_without_collision_or_limit_violation():
+def test_synthetic_course_stops_on_forward_speed_loss_without_solver_failure():
     history, _ = run_simulation(".", use_synthetic_polar=True, scenario="obstacles")
-    assert history["outcome"] == "finished"
+    # With facility-fixed force axes, descent cannot replenish forward speed.
+    assert history["outcome"] == "no_forward_motion"
+    assert np.isfinite(history["mpc_cost"]).all()
+    assert history["state"][-1][0] < history["course"].finish_x_m
+    assert history["state"][-1][2] <= 0.0
     states = np.asarray(history["state"])
     assert np.isfinite(states).all()
     assert states[:, 1].min() > history["course"].minimum_height_m

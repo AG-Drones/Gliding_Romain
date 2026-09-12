@@ -1,7 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
 
-from gliding_mpc import (
+from gliding_mpc_lib import (
     AerodynamicModel,
     DroneDynamics,
     DroneParameters,
@@ -25,6 +25,7 @@ def test_drone_free_fall_keeps_horizontal_speed():
         lift_n=jnp.asarray(0.0),
         drag_n=jnp.asarray(0.0),
         wind_velocity=jnp.zeros(2),
+        fan_speed_m_s=jnp.asarray(8.0),
     )
     np.testing.assert_allclose(float(state_next[2]), 8.0, atol=1.0e-6)
     np.testing.assert_allclose(
@@ -42,25 +43,26 @@ def test_lift_equal_to_weight_holds_altitude_in_horizontal_flight():
         lift_n=jnp.asarray(parameters.gravity_m_s2),
         drag_n=jnp.asarray(0.0),
         wind_velocity=jnp.zeros(2),
+        fan_speed_m_s=jnp.asarray(8.0),
     )
     np.testing.assert_allclose(float(state_next[1]), 10.0, atol=1.0e-6)
     np.testing.assert_allclose(float(state_next[3]), 0.0, atol=1.0e-6)
 
 
-def test_fan_uses_total_relative_speed():
+def test_facility_speed_and_fan_calibration_are_consistent():
     simulation = SimulationParameters(model_dt_s=0.01)
     drone = DroneDynamics(DroneParameters(), simulation)
     fan = FanArrayDynamics(FanParameters(), simulation)
-    state = drone.initial_state(0.0, 10.0, 6.0, -8.0)
-    speed, _, _ = drone.relative_flow(state, jnp.zeros(2))
+    speed, _, _ = drone.relative_flow(jnp.asarray(10.0), jnp.zeros(2))
     np.testing.assert_allclose(float(speed), 10.0, atol=1.0e-6)
     np.testing.assert_allclose(float(fan.duty_from_airspeed(speed)), 40.0)
+    np.testing.assert_allclose(float(fan.airspeed_from_duty(40.0)), speed)
 
 
 def test_mpc_solves_a_short_synthetic_rollout():
     simulation = SimulationParameters(
         final_time_s=0.2,
-        model_dt_s=0.02,
+        model_dt_s=0.005,
         control_interval_s=0.1,
         horizon_s=0.2,
     )

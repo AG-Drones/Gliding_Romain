@@ -104,11 +104,18 @@ def trimmed_wing_state(aerodynamics, fan_duty, wing, drone):
         roots.append(float(angles[-1]))
     if not roots:
         weight = drone.parameters.mass_kg * drone.parameters.gravity_m_s2
-        raise ValueError(
+        roots.append((float(angles[-1])))
+        print(
             f"Cannot trim this course: weight {weight:.3f} N is outside the lift range "
             f"[{float(lifts.min()):.3f}, {float(lifts.max()):.3f}] N at "
             f"{float(fan_duty):.1f}% fan duty. Adjust the independent fan duty or virtual mass."
+            f"Selecting the largest angle of attack: {np.rad2deg(angles[-1])} deg"
         )
+        # raise ValueError(
+        #     f"Cannot trim this course: weight {weight:.3f} N is outside the lift range "
+        #     f"[{float(lifts.min()):.3f}, {float(lifts.max()):.3f}] N at "
+        #     f"{float(fan_duty):.1f}% fan duty. Adjust the independent fan duty or virtual mass."
+        # )
     alpha = min(roots, key=abs)
     return jnp.asarray([alpha, 0.0, alpha], dtype=jnp.float32)
 
@@ -136,11 +143,7 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario="landing",
     )
     environment = jax.jit(wind_field if course is None else
                          lambda state, t: course_wind_field(state, t, course.initial_height_m))
-    initial_speed, _, _ = drone.relative_flow(
-        drone_state, environment(drone_state, 0.0)
-    )
-    fan_duty = (fan.duty_from_airspeed(initial_speed) if fixed_fan_duty_percent is None
-                else jnp.asarray(fixed_fan_duty_percent, dtype=jnp.float32))
+    fan_duty = jnp.asarray(fixed_fan_duty_percent, dtype=jnp.float32)
     wing_state = (jnp.asarray([jnp.deg2rad(15), 0.0, jnp.deg2rad(15)], dtype=jnp.float32)
                   if course is None else trimmed_wing_state(aerodynamics, fan_duty, wing, drone))
     fan_history = fan.initial_history(fan_duty)
@@ -212,7 +215,7 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario="landing",
         (drone_state, wing_state, fan_duty, fan_history, lift_n, drag_n) = advance_model(
             drone_state, wing_state, fan_duty, fan_history, jnp.asarray(applied_pulse), actual_wind
         )
-        relative_speed, tangent, _ = drone.relative_flow(drone_state, actual_wind)
+        relative_speed, tangent, _ = controller.relative_flow(fan_duty, actual_wind)
         gamma = float(jnp.arctan2(tangent[1], tangent[0]))
         alpha = float(wing_state[0])
         history["time"].append(current_time + simulation.model_dt_s)
@@ -319,31 +322,21 @@ def parse_arguments():
         help="Use an analytic polar instead of the experimental calibration.",
     )
     parser.add_argument("--no-plot", action="store_true")
-    parser.add_argument("--scenario", choices=("landing", "obstacles"), default="landing")
+    parser.add_argument("--scenario", choices=("landing", "obstacles"), default="obstacles")
     parser.add_argument("--initial-speed", type=float, help="Override the obstacle course initial speed (m/s)")
-    parser.add_argument("--fixed-fan-duty", type=float, help="Optional fixed fan command in percent; disables speed-to-duty feedback")
-    parser.add_argument("--relative-fan", action="store_true", help="Use the original speed-linked fan in obstacle mode too")
+    parser.add_argument("--fixed-fan-duty", type=float, help="Independent fan command in percent (default: 35)")
     parser.add_argument("--verbose", action="store_true", help="Print timings at MPC updates")
     arguments = parser.parse_args()
     if arguments.initial_speed is not None and arguments.scenario != "obstacles":
         parser.error("--initial-speed is currently an obstacle-course option")
-    if arguments.relative_fan and arguments.fixed_fan_duty is not None:
-        parser.error("Choose either --relative-fan or --fixed-fan-duty")
     return arguments
 
 
 if __name__ == "__main__":
-    # arguments = parse_arguments()
-    # course = ObstacleCourse() if arguments.scenario == "obstacles" else None
-    
-    
     arguments = parse_arguments()
-    arguments.scenario= "obstacles"
-    course = ObstacleCourse() 
+    course = ObstacleCourse() if arguments.scenario == "obstacles" else None
     if arguments.initial_speed is not None:
         course = replace(course, initial_speed_m_s=arguments.initial_speed)
-    if arguments.relative_fan and course is not None:
-        course = replace(course, fixed_fan_duty_percent=None)
     simulation_history, simulation_target = run_simulation(
         arguments.repository, arguments.synthetic_polar, scenario=arguments.scenario,
         course=course, fixed_fan_duty_percent=arguments.fixed_fan_duty, verbose=arguments.verbose,

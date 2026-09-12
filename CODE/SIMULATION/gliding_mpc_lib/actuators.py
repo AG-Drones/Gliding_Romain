@@ -71,6 +71,13 @@ class FanArrayDynamics:
         )
         return jnp.clip(duty, p.minimum_duty_percent, p.maximum_duty_percent)
 
+    def airspeed_from_duty(self, duty_percent):
+        """Inverse of the provisional linear facility calibration."""
+        p = self.parameters
+        fraction = (jnp.clip(duty_percent, p.minimum_duty_percent, p.maximum_duty_percent)
+                    - p.minimum_duty_percent) / (p.maximum_duty_percent - p.minimum_duty_percent)
+        return p.minimum_speed_m_s + fraction * (p.maximum_speed_m_s - p.minimum_speed_m_s)
+
     def step(self, commanded_duty, current_duty, command_history):
         """Advance the first-order fan model including an optional dead time."""
         history_next = jnp.concatenate(
