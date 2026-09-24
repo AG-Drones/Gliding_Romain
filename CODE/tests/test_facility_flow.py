@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from run_gliding_mpc import build_models
+from gliding_mpc_simulation import build_models
 
 
 def controller():

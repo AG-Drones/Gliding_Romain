@@ -10,7 +10,7 @@ from gliding_mpc_lib import (
     FanParameters, GlidingMPC, MPCParameters, MPCWeights, Obstacle,
     ObstacleCourse, SimulationParameters, WingActuatorDynamics, WingParameters,
 )
-from run_gliding_mpc import build_models, run_simulation, trimmed_wing_state
+from gliding_mpc_simulation import build_models, run_simulation, trimmed_wing_state
 
 
 def make_controller(course=None, fixed_duty=None):

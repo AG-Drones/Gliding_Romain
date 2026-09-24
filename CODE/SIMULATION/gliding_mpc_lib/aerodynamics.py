@@ -32,8 +32,8 @@ class AerodynamicModel:
         Wind is an external disturbance, not another fan command.
         """
         lift, drag = self.forces(fan_duty_percent, alpha_rad)
-        pressure_ratio = relative_speed_m_s**2 / jnp.maximum(fan_speed_m_s**2, 1.0e-8)
-        return lift * pressure_ratio, drag * pressure_ratio
+        #pressure_ratio = relative_speed_m_s**2 / jnp.maximum(fan_speed_m_s**2, 1.0e-8)
+        return lift, drag
 
     def _interpolate(self, duty, alpha, values):
         """Bilinear interpolation retained from the original MPC script."""

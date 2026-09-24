@@ -87,6 +87,7 @@ class GlidingMPC:
 
     def relative_flow(self, fan_duty, wind_velocity):
         """Use the same actual facility flow for prediction and diagnostics."""
+        print(self.fan.airspeed_from_duty(fan_duty),'--',wind_velocity)
         return self.drone.relative_flow(self.fan.airspeed_from_duty(fan_duty), wind_velocity)
 
     def solve(

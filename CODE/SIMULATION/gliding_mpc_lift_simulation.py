@@ -1,0 +1,125 @@
+"""Closed-loop simulation for lift-input MPC; importable without running a case."""
+from pathlib import Path
+import time
+import jax
+import jax.numpy as jnp
+import numpy as np
+from gliding_mpc_lib import (AerodynamicModel, DroneDynamics, DroneParameters,
+    FanArrayDynamics, FanParameters, SimulationParameters, TargetState, ObstacleCourse)
+from gliding_mpc_lib.mpc_lift import GlidingLiftMPC, LiftMPCParameters
+from gliding_mpc_simulation import wind_field, course_wind_field, plot_history
+
+
+def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles',
+                   course=None, fixed_fan_duty_percent=35., simulation=None,
+                   parameters=None, verbose=False):
+    if scenario not in ('landing', 'obstacles'):
+        raise ValueError('scenario must be landing or obstacles')
+    if scenario == 'landing' and course is not None:
+        raise ValueError('A course is only valid for the obstacle scenario')
+    course = (course or ObstacleCourse()) if scenario == 'obstacles' else None
+    simulation = simulation or SimulationParameters()
+    drone = DroneDynamics(DroneParameters(), simulation)
+    fan = FanArrayDynamics(FanParameters(), simulation)
+    polar = AerodynamicModel.synthetic() if use_synthetic_polar else AerodynamicModel.from_repository(repository)
+    controller = GlidingLiftMPC(drone, fan, polar, simulation, course=course,
+                               parameters=parameters, fixed_fan_duty_percent=fixed_fan_duty_percent)
+    target = (TargetState(x_m=15., height_m=7.) if course is None else
+              TargetState(x_m=course.finish_x_m, height_m=course.initial_height_m+course.reference_points[-1][1],
+                          horizontal_speed_m_s=course.initial_speed_m_s, vertical_speed_m_s=0.))
+    target_state = jnp.asarray(target.as_tuple(), dtype=jnp.float32)
+    state = drone.initial_state(0. if course is None else course.reference_points[0][0],
+                                10. if course is None else course.initial_height_m,
+                                8. if course is None else course.initial_speed_m_s)
+    environment = jax.jit(wind_field if course is None else
+        lambda s, t: course_wind_field(s, t, course.initial_height_m))
+    wind_estimate = jnp.zeros(2)
+    guess = controller.initial_guess(wind_estimate)
+    reference = guess[0]
+    previous_lift = reference
+    history = {key: [] for key in ('time', 'state', 'alpha', 'fan_duty', 'lift', 'drag',
+        'wind', 'gamma', 'implied_pitch', 'reference_height', 'mpc_cost', 'mpc_solve_time_s',
+        'lift_reference_n', 'drag_reference_n', 'mpc_time', 'mpc_iterations', 'mpc_error',
+        'mpc_failed_linesearch', 'lift_plan_n', 'drag_plan_n')}
+    history.update(scenario=scenario, course=course, outcome='time_limit',
+                   force_units='N', inner_loop='ideal instantaneous lift tracking')
+    advance = jax.jit(controller.advance_model)
+    start = time.perf_counter()
+    for k in range(round(simulation.final_time_s/simulation.model_dt_s)):
+        t = k*simulation.model_dt_s
+        actual_wind = environment(state, t)
+        if k % simulation.control_stride == 0:
+            wind_estimate = actual_wind if course is not None else jnp.zeros(2)
+            before = time.perf_counter()
+            solution = controller.solve(guess, state, target_state, wind_estimate, previous_lift)
+            solution.lift_references_n.block_until_ready()
+            elapsed = time.perf_counter()-before
+            if not (np.isfinite(solution.lift_references_n).all() and np.isfinite(solution.cost)):
+                history['outcome'] = 'solver_failure'
+                break
+            reference = solution.lift_references_n[0]
+            drag_reference = solution.drag_references_n[0]
+            guess = controller.shift_warm_start(solution.lift_references_n)
+            for key, value in [('mpc_time', t), ('mpc_cost', float(solution.cost)),
+                ('mpc_solve_time_s', elapsed), ('mpc_iterations', int(solution.iterations)),
+                ('mpc_error', float(solution.error)), ('mpc_failed_linesearch', bool(solution.failed_linesearch)),
+                ('lift_plan_n', np.asarray(solution.lift_references_n)),
+                ('drag_plan_n', np.asarray(solution.drag_references_n))]:
+                history[key].append(value)
+            if verbose:
+                print(f't={t:.2f} s: lift={float(reference):.4f} N, MPC={elapsed:.3f} s, '
+                      f'iterations={int(solution.iterations)}, error={float(solution.error):.3g}, '
+                      f'line_search_failed={bool(solution.failed_linesearch)}', flush=True)
+        previous_state = state
+        state, lift, drag, alpha = advance(state, reference, actual_wind)
+        previous_lift = lift
+        _, tangent, _ = controller.relative_flow(actual_wind)
+        gamma = float(jnp.arctan2(tangent[1], tangent[0]))
+        alpha = float(alpha)
+        values = dict(time=t+simulation.model_dt_s, state=np.asarray(state), alpha=alpha,
+            fan_duty=fixed_fan_duty_percent, lift=float(lift), drag=float(drag), wind=np.asarray(actual_wind),
+            gamma=np.rad2deg(gamma), implied_pitch=np.rad2deg(alpha+gamma),
+            reference_height=target.height_m if course is None else float(course.reference(state[0], state[2])[0]),
+            lift_reference_n=float(reference), drag_reference_n=float(drag_reference))
+        for key, value in values.items():
+            history[key].append(value)
+        if not np.isfinite(state).all():
+            history['outcome'] = 'nonfinite_state'
+            break
+        outcome = None
+        if course is None:
+            if float(state[1]) <= target.height_m:
+                outcome = 'target_height_reached'
+        else:
+            outcome = course.segment_outcome(previous_state, state)
+            if (abs(alpha) > controller.maximum_alpha_rad+1e-4
+                or abs(gamma) > course.maximum_flow_angle_rad+1e-4
+                or abs(alpha+gamma) > course.maximum_pitch_rad+1e-4):
+                outcome = outcome if outcome in ('collision', 'corridor_exit') else 'angle_limit'
+            elif abs(float(state[3])) > course.maximum_vertical_speed_m_s+1e-4:
+                outcome = outcome if outcome in ('collision', 'corridor_exit') else 'vertical_speed_limit'
+        if outcome is not None:
+            history['outcome'] = outcome
+            break
+    print(f"Lift MPC: {len(history['time'])} steps in {time.perf_counter()-start:.2f} s; "
+          f"x={float(state[0]):.2f} m, h={float(state[1]):.2f} m; outcome={history['outcome']}.")
+    return history, target, controller
+
+
+def plot_lift_history(history, target, show=True):
+    import matplotlib.pyplot as plt
+    trajectory = plot_history(history, target, show=False)
+    trajectory.axes[1].lines[0].set_label('equivalent AoA from polar (no actuator)')
+    trajectory.axes[1].legend()
+    forces, axes = plt.subplots(2, 1, sharex=True, figsize=(10, 6))
+    for ax, name in zip(axes, ('lift', 'drag')):
+        ax.step(history['time'], history[name+'_reference_n'], where='post', label='MPC reference')
+        ax.plot(history['time'], history[name], label='ideal inner-loop output')
+        ax.set_ylabel(name.capitalize()+' (N)')
+        ax.grid(True)
+        ax.legend()
+    axes[-1].set_xlabel('Time (s)')
+    forces.tight_layout()
+    if show:
+        plt.show()
+    return trajectory, forces
