@@ -37,16 +37,18 @@ def wind_field(drone_state, current_time):
     """Wind known by the simulator but deliberately hidden from the MPC."""
     x_m, height_m = drone_state[0], drone_state[1]
     horizontal = 0.8 * jnp.sin(0.35 * current_time + 0.04 * x_m)
-    vertical = 0.35 * jnp.sin(0.55 * current_time - 0.08 * height_m)
+    vertical =  0.35 * jnp.sin(0.55 * current_time - 0.08 * height_m)
     return jnp.asarray([horizontal, vertical])
 
 
 def course_wind_field(drone_state, current_time, initial_height_m):
     """Small disturbances; only the current sample is supplied to the course MPC."""
     x_m, height_m = drone_state[:2]
+    # return jnp.asarray([0,0])
+
     return jnp.asarray([
-        1.5 * jnp.sin(0.6 * current_time + 0.1 * x_m),
-        0.8 * jnp.sin(0.8 * current_time - 0.15 * (height_m - initial_height_m)),
+        1.5 * jnp.sin(6 * current_time + 0.1 * x_m),
+        0 #0.8 * jnp.sin(0.8 * current_time - 0.15 * (height_m - initial_height_m)),
     ])
 
 
@@ -304,6 +306,9 @@ def plot_history(history, target, show=True):
     axes[2].legend()
     axes[2].grid(True)
     axes[3].plot(time_values, history["fan_duty"])
+    effective_duty = history.get("effective_polar_duty", [])
+    if len(effective_duty) == len(time_values):
+        axes[3].plot(time_values, effective_duty, 'r')
     axes[3].set(xlabel="time (s)", ylabel="fan duty (%)")
     axes[3].grid(True)
     fig.tight_layout()

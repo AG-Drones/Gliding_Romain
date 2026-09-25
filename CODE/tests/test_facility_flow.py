@@ -31,15 +31,15 @@ def test_virtual_velocity_does_not_change_flow_fan_loads_or_acceleration():
     assert 32. < float(a[2]) < 35.  # Retain finite fan response time.
 
 
-def test_headwind_and_tailwind_scale_both_loads_without_changing_fan():
+def test_headwind_and_tailwind_change_polar_duty_without_changing_fan():
     mpc = controller()
     still, _ = advance(mpc, [6., 0.], [0., 0.])
     speed = float(mpc.fan.airspeed_from_duty(35.))
     for wx in (-1., 1.):
         gust, _ = advance(mpc, [6., 0.], [wx, 0.])
         np.testing.assert_allclose(gust[2], still[2])
-        for index in (4, 5):
-            np.testing.assert_allclose(gust[index] / still[index], ((speed-wx)/speed)**2, rtol=1e-6)
+        expected = mpc.aerodynamics.forces(35.-2.*wx,gust[1][0])
+        np.testing.assert_allclose(jnp.array(gust[4:]),jnp.array(expected),rtol=1e-6)
 
 
 def test_vertical_wind_changes_magnitude_and_direction():
@@ -55,12 +55,12 @@ def test_vertical_wind_changes_magnitude_and_direction():
 
 
 @pytest.mark.parametrize("scenario", ["landing", "obstacles"])
-def test_cancelled_flow_has_zero_loads_and_finite_derivatives(scenario):
+def test_out_of_calibration_flow_clamps_lookup_and_has_finite_derivatives(scenario):
     mpc = build_models(".", use_synthetic_polar=True, scenario=scenario)[-1]
     speed = mpc.fan.airspeed_from_duty(35.)
     wind = jnp.array([speed, 0.])
     result, _ = advance(mpc, [6., 0.], wind)
-    np.testing.assert_allclose(jnp.array(result[4:]), 0., atol=1e-7)
+    np.testing.assert_allclose(jnp.array(result[4:]), jnp.array(mpc.aerodynamics.forces(30.,result[1][0])), atol=1e-7)
     gradient = jax.jacrev(lambda w: mpc.relative_flow(35., w)[0])(wind)
     assert np.isfinite(gradient).all()
     args = (jnp.array([0., 10., 6., 0.]), jnp.array([0.05, 0., 0.05]),

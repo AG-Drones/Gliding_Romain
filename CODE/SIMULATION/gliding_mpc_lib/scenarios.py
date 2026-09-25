@@ -25,12 +25,12 @@ class ObstacleCourse:
     """
 
     initial_height_m: float = 10.0
-    initial_speed_m_s: float = 6.0
+    initial_speed_m_s: float = 7.0
     fixed_fan_duty_percent: float | None = 35.0
     height_half_range_m: float = 2.0
     vehicle_radius_m: float = 0.05
     safety_margin_m: float = 0.08
-    maximum_vertical_speed_m_s: float = 1.2
+    maximum_vertical_speed_m_s: float = 12
     maximum_flow_angle_rad: float = radians(15.0)
     maximum_pitch_rad: float = radians(15.0)
     # (horizontal position, height relative to the initial position).
@@ -113,6 +113,12 @@ class ObstacleCourse:
         height, vertical_speed = self.reference(state[0], state[2])
         return (self.height_weight * (state[1] - height)**2
                 + self.vertical_speed_weight * (state[3] - vertical_speed)**2)
+
+    def target_cost(self, state,target):
+        position_error  = (state[:2]-target[:2])
+        velocity_error  = (state[2:]-target[2:])
+        return (self.height_weight * jnp.sum(position_error**2)
+                + self.vertical_speed_weight * jnp.sum(velocity_error**2))
 
     def safety_cost(self, state, alpha, gamma_air, maximum_alpha_rad):
         """Soft penalties, NOT hard collision/angle guarantees with L-BFGS-B."""

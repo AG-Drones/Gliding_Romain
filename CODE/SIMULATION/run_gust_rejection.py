@@ -255,7 +255,7 @@ def solve_discrete_are(a, b, q, r, tolerance=1.0e-10,
 
 def design_inner_lqr(duty_grid, alpha_grid, lift_table, control_steps,
                      design_lift_g=DESIGN_LIFT_G,
-                     design_fan_duty=NOMINAL_FAN_DUTY):
+                     design_fan_duty=NOMINAL_FAN_DUTY, dt=DT, r_pulses=R_PULSES):
     trim_alpha, lift_slope = aerodynamic_trim(
         design_fan_duty,
         design_lift_g,
@@ -263,7 +263,7 @@ def design_inner_lqr(duty_grid, alpha_grid, lift_table, control_steps,
         alpha_grid,
         lift_table,
     )
-    physical_a, physical_b = control_interval_matrices(control_steps)
+    physical_a, physical_b = control_interval_matrices(control_steps, dt=dt)
     scales = np.asarray([
         WING_ANGLE_SCALE_RAD,
         WING_RATE_SCALE_RAD_S,
@@ -286,7 +286,7 @@ def design_inner_lqr(duty_grid, alpha_grid, lift_table, control_steps,
         Q_LIFT * lift_output.T @ lift_output
         + np.diag([Q_WING_ANGLE, Q_WING_RATE, Q_MOTOR_ANGLE])
     )
-    r = np.asarray([[R_PULSES]])
+    r = np.asarray([[r_pulses]])
     p = solve_discrete_are(scaled_a, scaled_b, q, r)
     gain = np.linalg.solve(
         r + scaled_b.T @ p @ scaled_b,
@@ -302,7 +302,13 @@ class CascadedForceController:
     def __init__(self, gain, scales, duty_grid, alpha_grid, lift_table,
                  design_trim, nominal_fan_duty=NOMINAL_FAN_DUTY,
                  force_kp_deg=FORCE_KP_DEG,
-                 force_ki_deg_per_s=FORCE_KI_DEG_PER_S):
+                 force_ki_deg_per_s=FORCE_KI_DEG_PER_S,
+                 control_interval_s=CONTROL_INTERVAL,
+                 max_pulses_per_decision=MAX_PULSES_PER_DECISION):
+        self.control_interval_s = float(control_interval_s)
+        self.max_pulses_per_decision = int(max_pulses_per_decision)
+        if self.control_interval_s <= 0 or self.max_pulses_per_decision < 1:
+            raise ValueError("Control interval and pulse budget must be positive")
         self.gain = gain
         self.scales = scales
         self.duty_grid = duty_grid
@@ -347,8 +353,8 @@ class CascadedForceController:
             (MOTOR_ANGLE_LIMIT_RAD - self.motor_angle_estimate)
             / MOTOR_STEP_RAD + 1.0e-12
         ))
-        lower = max(-MAX_PULSES_PER_DECISION, lower_angle)
-        upper = min(MAX_PULSES_PER_DECISION, upper_angle)
+        lower = max(-self.max_pulses_per_decision, lower_angle)
+        upper = min(self.max_pulses_per_decision, upper_angle)
         limited = int(np.clip(requested, lower, upper))
         if measured_angle >= PITCH_SOFT_LIMIT_RAD and limited > 0:
             return 0
@@ -370,7 +376,7 @@ class CascadedForceController:
         self.previous_nominal_trim = nominal_trim
         normalized_error = (lift_g - reference_g) / LIFT_ERROR_SCALE_G
         candidate_integral = float(np.clip(
-            self.integral_error + CONTROL_INTERVAL * normalized_error,
+            self.integral_error + self.control_interval_s * normalized_error,
             -INTEGRAL_LIMIT,
             INTEGRAL_LIMIT,
         ))

@@ -13,10 +13,10 @@ from gliding_mpc_lift_simulation import run_simulation, plot_lift_history
 REPOSITORY = Path(__file__).resolve().parent
 USE_SYNTHETIC_POLAR = False
 SCENARIO = "obstacles"
-COURSE = ObstacleCourse()
+COURSE = ObstacleCourse()#height_weight=0,vertical_speed_weight=0)
 FIXED_FAN_DUTY_PERCENT = 35.0
-SIMULATION = SimulationParameters()
-MPC_PARAMETERS = LiftMPCParameters()
+SIMULATION = SimulationParameters(control_interval_s=0.01)#control_interval_s=0.01)
+MPC_PARAMETERS = LiftMPCParameters(planning_interval_s=0.2)  # Prediction controls remain coarse.
 VERBOSE = True
 SHOW_PLOTS = True
 DISABLE_JIT = False  # True lets the debugger step through model calculations (slow).

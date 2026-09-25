@@ -12,7 +12,9 @@ from gliding_mpc_simulation import wind_field, course_wind_field, plot_history
 
 def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles',
                    course=None, fixed_fan_duty_percent=35., simulation=None,
-                   parameters=None, verbose=False):
+                   parameters=None, verbose=False, inner_loop="ideal"):
+    if inner_loop not in ('ideal', 'lqr'):
+        raise ValueError('inner_loop must be ideal or lqr')
     if scenario not in ('landing', 'obstacles'):
         raise ValueError('scenario must be landing or obstacles')
     if scenario == 'landing' and course is not None:
@@ -22,7 +24,11 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
     drone = DroneDynamics(DroneParameters(), simulation)
     fan = FanArrayDynamics(FanParameters(), simulation)
     polar = AerodynamicModel.synthetic() if use_synthetic_polar else AerodynamicModel.from_repository(repository)
+    if inner_loop == 'lqr':
+        from lift_lqr import LQRForceTracker, MOTOR_ANGLE_LIMIT_RAD
+    maximum_alpha = MOTOR_ANGLE_LIMIT_RAD if inner_loop == 'lqr' else np.deg2rad(15.)
     controller = GlidingLiftMPC(drone, fan, polar, simulation, course=course,
+                               maximum_alpha_rad=maximum_alpha,
                                parameters=parameters, fixed_fan_duty_percent=fixed_fan_duty_percent)
     target = (TargetState(x_m=15., height_m=7.) if course is None else
               TargetState(x_m=course.finish_x_m, height_m=course.initial_height_m+course.reference_points[-1][1],
@@ -37,12 +43,17 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
     guess = controller.initial_guess(wind_estimate)
     reference = guess[0]
     previous_lift = reference
+    tracker = LQRForceTracker(controller,reference) if inner_loop == "lqr" else None
     history = {key: [] for key in ('time', 'state', 'alpha', 'fan_duty', 'lift', 'drag',
         'wind', 'gamma', 'implied_pitch', 'reference_height', 'mpc_cost', 'mpc_solve_time_s',
         'lift_reference_n', 'drag_reference_n', 'mpc_time', 'mpc_iterations', 'mpc_error',
-        'mpc_failed_linesearch', 'lift_plan_n', 'drag_plan_n')}
+        'mpc_failed_linesearch', 'mpc_converged', 'lift_plan_n', 'drag_plan_n','effective_polar_duty')}
     history.update(scenario=scenario, course=course, outcome='time_limit',
-                   force_units='N', inner_loop='ideal instantaneous lift tracking')
+                   force_units='N', inner_loop=inner_loop,
+                   planning_interval_s=controller.action_stride*simulation.model_dt_s)
+    if tracker is not None:
+        for key in ('motor_angle','wing_rate','pulse','trim_angle','lqr_saturated'):
+            history[key] = []
     advance = jax.jit(controller.advance_model)
     start = time.perf_counter()
     for k in range(round(simulation.final_time_s/simulation.model_dt_s)):
@@ -57,21 +68,30 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
             if not (np.isfinite(solution.lift_references_n).all() and np.isfinite(solution.cost)):
                 history['outcome'] = 'solver_failure'
                 break
+            if solution.constraint_violation > controller.parameters.constraint_tolerance:
+                history['outcome'] = 'infeasible_plan'
+                print(f'MPC returned an infeasible plan: residual={solution.constraint_violation:.3g}')
+                break
             reference = solution.lift_references_n[0]
             drag_reference = solution.drag_references_n[0]
             guess = controller.shift_warm_start(solution.lift_references_n)
             for key, value in [('mpc_time', t), ('mpc_cost', float(solution.cost)),
                 ('mpc_solve_time_s', elapsed), ('mpc_iterations', int(solution.iterations)),
-                ('mpc_error', float(solution.error)), ('mpc_failed_linesearch', bool(solution.failed_linesearch)),
+                ('mpc_error', float(solution.error)), ('mpc_converged', solution.converged), ('mpc_failed_linesearch', bool(solution.failed_linesearch)),
                 ('lift_plan_n', np.asarray(solution.lift_references_n)),
                 ('drag_plan_n', np.asarray(solution.drag_references_n))]:
                 history[key].append(value)
             if verbose:
                 print(f't={t:.2f} s: lift={float(reference):.4f} N, MPC={elapsed:.3f} s, '
-                      f'iterations={int(solution.iterations)}, error={float(solution.error):.3g}, '
-                      f'line_search_failed={bool(solution.failed_linesearch)}', flush=True)
+                      f'iterations={int(solution.iterations)}, constraint_violation={float(solution.error):.3g}, '
+                      f'converged={solution.converged}, line_search_failed={bool(solution.failed_linesearch)}', flush=True)
         previous_state = state
-        state, lift, drag, alpha = advance(state, reference, actual_wind)
+        if tracker is None:
+            state, lift, drag, alpha = advance(state, reference, actual_wind)
+        else:
+            state, lift, drag, alpha, diagnostics = tracker.step(state,reference,actual_wind)
+            for key,value in diagnostics.items():
+                history[key].append(value)
         previous_lift = lift
         _, tangent, _ = controller.relative_flow(actual_wind)
         gamma = float(jnp.arctan2(tangent[1], tangent[0]))
@@ -103,19 +123,27 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
             break
     print(f"Lift MPC: {len(history['time'])} steps in {time.perf_counter()-start:.2f} s; "
           f"x={float(state[0]):.2f} m, h={float(state[1]):.2f} m; outcome={history['outcome']}.")
+    if tracker is not None and history['lift']:
+        error = np.asarray(history['lift'])-np.asarray(history['lift_reference_n'])
+        history['lift_tracking_rmse_n'] = float(np.sqrt(np.mean(error**2)))
+        print(f"LQR lift tracking RMSE: {history['lift_tracking_rmse_n']:.5f} N")
     return history, target, controller
 
 
 def plot_lift_history(history, target, show=True):
     import matplotlib.pyplot as plt
     trajectory = plot_history(history, target, show=False)
-    trajectory.axes[1].lines[0].set_label('equivalent AoA from polar (no actuator)')
+    is_lqr = history.get('inner_loop') == 'lqr'
+    trajectory.axes[1].lines[0].set_label('simulated wing angle' if is_lqr else 'equivalent AoA from polar (no actuator)')
+    if is_lqr:
+        trajectory.axes[1].plot(history['time'],np.rad2deg(history['motor_angle']),':',label='motor angle')
+        trajectory.axes[1].plot(history['time'],np.rad2deg(history['trim_angle']),'--',label='LQR target angle')
     trajectory.axes[1].legend()
     forces, axes = plt.subplots(2, 1, sharex=True, figsize=(10, 6))
     for ax, name in zip(axes, ('lift', 'drag')):
-        ax.step(history['time'], history[name+'_reference_n'], where='post', label='MPC reference')
-        ax.plot(history['time'], history[name], label='ideal inner-loop output')
-        ax.set_ylabel(name.capitalize()+' (N)')
+        ax.step(history['time'], np.array(history[name+'_reference_n'])/(9.81e-3), where='post', label='MPC reference')
+        ax.plot(history['time'], np.array(history[name])/(9.81e-3), label='polar force from simulated wing' if is_lqr else 'ideal inner-loop output')
+        ax.set_ylabel(name.capitalize()+' (gram-force)')
         ax.grid(True)
         ax.legend()
     axes[-1].set_xlabel('Time (s)')

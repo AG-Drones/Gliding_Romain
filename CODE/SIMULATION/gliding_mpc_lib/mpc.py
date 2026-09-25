@@ -81,7 +81,7 @@ class GlidingMPC:
         duty_next, history_next = self.fan.step(fan_command, fan_duty, fan_history)
         fan_speed = self.fan.airspeed_from_duty(duty_next)
         speed, _, _ = self.drone.relative_flow(fan_speed, wind_velocity)
-        lift, drag = self.aerodynamics.forces_in_wind(duty_next, wing_next[0], fan_speed, speed)
+        lift, drag = self.aerodynamics.forces_in_wind(duty_next, wing_next[0], fan_speed, speed, self.fan.parameters)
         drone_next = self.drone.step(drone_state, lift, drag, wind_velocity, fan_speed)
         return drone_next, wing_next, duty_next, history_next, lift, drag
 

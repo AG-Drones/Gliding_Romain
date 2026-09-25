@@ -8,6 +8,8 @@ import sys
 import jax.numpy as jnp
 import numpy as np
 
+from .config import FanParameters
+
 
 GRAM_FORCE_TO_NEWTON = 9.80665e-3
 
@@ -25,15 +27,29 @@ class AerodynamicModel:
         # Negative drag is non-physical and can appear from calibration noise.
         return lift, jnp.maximum(drag, 0.0)
 
-    def forces_in_wind(self, fan_duty_percent, alpha_rad, fan_speed_m_s, relative_speed_m_s):
-        """Scale calibrated loads by dynamic pressure at unchanged effective AoA.
+    def equivalent_fan_duty(self, fan_duty_percent, fan_speed_m_s,
+                            relative_speed_m_s, fan_parameters=None):
+        """Polar lookup duty for disturbed airflow; does not command the fan.
 
-        Assumes lift/drag coefficients do not change with the gust speed.
-        Wind is an external disturbance, not another fan command.
+        Uses the same linear speed/duty calibration as FanArrayDynamics.
+        Clip to measured polar coverage instead of extrapolating force data.
         """
-        lift, drag = self.forces(fan_duty_percent, alpha_rad)
-        #pressure_ratio = relative_speed_m_s**2 / jnp.maximum(fan_speed_m_s**2, 1.0e-8)
-        return lift, drag
+        p = fan_parameters or FanParameters()
+        duty_per_speed = ((p.maximum_duty_percent-p.minimum_duty_percent)
+                          /(p.maximum_speed_m_s-p.minimum_speed_m_s))
+        effective_duty = fan_duty_percent + duty_per_speed*(relative_speed_m_s-fan_speed_m_s)
+        return jnp.clip(effective_duty,self.duty_grid[0],self.duty_grid[-1])
+
+    def forces_in_wind(self, fan_duty_percent, alpha_rad, fan_speed_m_s,
+                       relative_speed_m_s, fan_parameters=None):
+        """Look up gust-disturbed lift/drag using an equivalent fan duty.
+
+        Wing angle is still effective AoA. The disturbance changes only the
+        polar lookup; nominal fan command and fan dynamics are not modified.
+        """
+        effective_duty = self.equivalent_fan_duty(
+            fan_duty_percent,fan_speed_m_s,relative_speed_m_s,fan_parameters)
+        return self.forces(effective_duty,alpha_rad)
 
     def _interpolate(self, duty, alpha, values):
         """Bilinear interpolation retained from the original MPC script."""
