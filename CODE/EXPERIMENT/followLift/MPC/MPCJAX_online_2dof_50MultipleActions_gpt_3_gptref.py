@@ -2,20 +2,31 @@ import os
 import sys
 import time
 from collections import deque
-from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from threading import Lock
+import json
 
 import joblib
 import matplotlib.pyplot as plt
 import numpy as np
 import serial
-from scipy.interpolate import interp1d
 
 import jax
 import jax.numpy as jnp
 
-from functools import partial
+from jaxopt import LBFGS, LBFGSB
 
-from jaxopt import LBFGS, LBFGSB, ScipyMinimize, ProjectedGradient
+from experiment_twin import initial_polar, fit_polar, fit_wing
+from twin_acquisition import EncoderRecorder, effective_duty_at
+
+# Use the existing bench drivers. Set GLIDING_BENCH_DRIVERS on the rig if its
+# drivers live elsewhere. No physical experiment is started by the fit helper.
+HERE = Path(__file__).resolve().parent
+CODE_ROOT = HERE.parents[2]
+DRIVER_ROOT = Path(os.environ.get(
+    'GLIDING_BENCH_DRIVERS', str(CODE_ROOT / 'EXPERIMENT' / 'gliding_rl')))
+sys.path.append(str(DRIVER_ROOT))
 
 from reference_lift import (
     L_ref_np as _original_L_ref_np,
@@ -23,14 +34,10 @@ from reference_lift import (
 )
 from UTILS.utils import *
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../')))
 from ENCODER.encoder import *
-from STEP_MOTOR.motor import *
 from LOAD_CELLS.calibration import *
 from FAN_ARRAY.fan import *
 from FUNCTIONS.functionBank import *
-
-from models.fan import step_first_order_fan_python
 
 test_name = 'MPC_fan_short_valley_then_ascent'
 
@@ -58,16 +65,13 @@ jax.config.update("jax_enable_x64", False)
 
 
 #%% Config
-from config import HardwareConfig, MpcConfig, PathConfig, compute_bounds_mpc,compute_bounds_1D_mpc_CL
 
 # Include Serial port, LC and stepper motor
 times_per_sample = 5
-hardware_config   = HardwareConfig(encoder_port="/dev/ttyUSB0",fan_port="/dev/ttyUSB1", times_per_sample = times_per_sample)
-
-ser_encoder = serial.Serial(hardware_config.encoder_port, 115200, timeout=1)
-ser_fan = serial.Serial(hardware_config.fan_port, 115200, timeout=1)
-
-print(type(ser_encoder))
+hardware_config = SimpleNamespace(
+    encoder_port="/dev/ttyUSB0", fan_port="/dev/ttyUSB1",
+    motor_resolution=1600, motor_tolerance_steps=1, motor_delay_us=1000,
+    load_cell_count=8, load_cell_channel='A', load_cell_gain=128)
 
 delta_theta = np.deg2rad(360/hardware_config.motor_resolution)
 delta_theta_j = jnp.array(delta_theta)
@@ -80,6 +84,9 @@ nlc = hardware_config.load_cell_count
 
 # Include everything needed related to MPC sim
 save_var = True
+twin_enabled = True
+encoder_period = 0.005  # target 200 Hz; actual timestamps determine fit eligibility
+initial_twin_file = None  # optional path to a previous run's twin_model.npz
 
 # Run the same experiment with, for example, 0.5, 1.6 and 3.5 s.  The new
 # reference below contains a low-lift interval shorter than the 1.6 s fan time
@@ -184,7 +191,7 @@ sleep_after_control = False
 
 umin = -np.max(action_n)
 umax = np.max(action_n)
-mpc_config  = MpcConfig(final_time = tf, dT_sc_control=dT_sc_control, max_iter = max_iter, repetitions=nrepeat,
+mpc_config  = SimpleNamespace(model_dt=0.005, final_time = tf, dT_sc_control=dT_sc_control, max_iter = max_iter, repetitions=nrepeat,
 fan_min=fan_min,fan_max=fan_max,w_smooth_duty=w_smooth_duty,w_U=w_U,w_alpha=w_alpha,w_smooth_step=w_smooth_step, motor_min = umin, motor_max = umax,tolerance=tolerance)
 
 # Build horizons from integer counts. With a 1.5 s horizon and a 0.2 s
@@ -198,13 +205,10 @@ if not np.isclose(control_stride * mpc_config.model_dt, mpc_config.dT_sc_control
 
 ncontrol_horizon = int(round(horizon_time / mpc_config.model_dt))
 ncontrol_tick_horizon = int(np.ceil(ncontrol_horizon / control_stride))
-mpc_config = replace(
-    mpc_config,
-    ncontrol_horizon=ncontrol_horizon,
-    ncontrol_tick_horizon=ncontrol_tick_horizon,
-    lower_bounds=jnp.asarray(np.tile([umin, fan_min], ncontrol_tick_horizon)),
-    upper_bounds=jnp.asarray(np.tile([umax, fan_max], ncontrol_tick_horizon)),
-)
+mpc_config.ncontrol_horizon = ncontrol_horizon
+mpc_config.ncontrol_tick_horizon = ncontrol_tick_horizon
+mpc_config.lower_bounds = jnp.asarray(np.tile([umin, fan_min], ncontrol_tick_horizon))
+mpc_config.upper_bounds = jnp.asarray(np.tile([umax, fan_max], ncontrol_tick_horizon))
 print('Closed loop computation of time bound vector')
 lu_bounds_j = jnp.array([mpc_config.lower_bounds, mpc_config.upper_bounds])
 
@@ -222,20 +226,21 @@ print('============= \n T_f = {}, T_h = {} \n Estimated control every {} s \n nt
 # Include the different paths
 CALIBRATION_NUM_w = 37
 CALIBRATION_NUM_p = 37
-folder_out = '../MPC/CL_data/constant_alpha/gpt_ref/'
-path_config       = PathConfig(calibration_num_w = CALIBRATION_NUM_w, calibration_num_p = CALIBRATION_NUM_p,output=folder_out)
+folder_out = str(HERE / 'CL_data' / 'gpt_ref_twin' / time.strftime('%Y%m%d_%H%M%S'))
+path_config = SimpleNamespace(
+    folder_polar=str(CODE_ROOT / 'calibration_data' / f'polar_{CALIBRATION_NUM_p}') + '/',
+    folder_weight=str(CODE_ROOT / 'calibration_data' / 'weight_output' / f'CALIBRATION_{CALIBRATION_NUM_w}') + '/',
+    zero_encoder=str(DRIVER_ROOT / 'ZERO_ENCODER'))
 folder_polar  = path_config.folder_polar
 folder_weight = path_config.folder_weight  + 'lc_reduced/'
 
-
-from models.parameters import DynamicsParams, FanParams, PolarData
 
 # Coarsely identified from step responses
 zeta_opt = 0.029
 wn_opt = 109.44
 b1_opt = -5.12
-dynamics_config       = DynamicsParams.from_identification(zeta=zeta_opt, wn=wn_opt, b1=b1_opt, delta_theta = delta_theta_j, dt = dt_j)
-print('-----',dynamics_config)
+wing_coeff = np.array([wn_opt**2, 2*zeta_opt*wn_opt, wn_opt**2, b1_opt])
+print('Initial [a0, a1, b0, b1]:', wing_coeff)
 # Coarsely identified from step responses
 duty_fan_step     = [10,20]
 tau_fan_duty_step = [1.1,1.3]
@@ -246,13 +251,6 @@ tau_poly_coeff_j  = jnp.array(tau_poly_coeff)
 fan_dead_time = 0.0  # set to the identified pure fan delay [s], if any
 fan_delay_steps = int(round(fan_dead_time / mpc_config.model_dt))
 fan_buffer_length = max(fan_delay_steps + 1, 2)
-fan_config        = FanParams(tau_poly_coeff = tau_poly_coeff_j, tau_interp=interp1d(
-                                    duty_fan_step,
-                                    tau_fan_duty_step,
-                                    kind="linear",
-                                    fill_value="extrapolate",
-                                ),fan_min=jnp.array(mpc_config.fan_min),fan_max=jnp.array(mpc_config.fan_max),
-                                td=fan_dead_time,n_delay=fan_delay_steps)
 
 # Polar
 #duty_cycle_list = [0, 30, 32.5, 35,37.5, 40,42.5, 45, 47.5, 50]
@@ -292,7 +290,18 @@ U_grid_jax = jnp.array(duty_cycle_list_noZero)
 theta_grid_jax = jnp.array(pitchAngle_rad)
 Lift_table_jax = jnp.array(Lift_list_off)
 
-polar_config          = PolarData(U_grid = U_grid_jax, theta_grid = theta_grid_jax, lift_table = Lift_table_jax)
+polar_coeff = initial_polar(pitchAngle_rad, duty_cycle_list_noZero, Lift_list_off)
+if initial_twin_file is not None:
+    with np.load(initial_twin_file, allow_pickle=False) as saved_twin:
+        polar_coeff = saved_twin['polar_coeff'].astype(float)
+        wing_coeff = saved_twin['wing_coeff'].astype(float)
+    if (polar_coeff.shape != (6,) or wing_coeff.shape != (4,)
+            or not np.all(np.isfinite(np.r_[polar_coeff, wing_coeff]))
+            or np.any(wing_coeff[:3] <= 0)
+            or mpc_config.model_dt**2 * wing_coeff[0] + 2*mpc_config.model_dt*wing_coeff[1] >= 4):
+        raise ValueError('Invalid initial twin coefficients or unstable MPC discretization')
+# Explicit JAX input: six polar coefficients, four wing coefficients, trim angle.
+model_j = jnp.asarray(np.r_[polar_coeff, wing_coeff, 0.0], dtype=jnp.float32)
 
 ########### MPC lib ############################
 
@@ -307,77 +316,29 @@ def cost_aero_jax(L, L_ref_val, alpha, U):
     U_scaled = (U - fan_min) / (fan_max - fan_min)
     c3 = mpc_config.w_U * U_scaled
 
-    return c1 + c2 + c3
+    angle_violation = jnp.maximum(jnp.abs(alpha) - alpha_max, 0.0)
+    return c1 + c2 + c3 + 1e4 * angle_violation**2
     
-def fast_interp_jax(U, theta):
-    """
-    Bilinear interpolation on regular grid with clipping.
-    """
-    U_grid     = polar_config.U_grid
-    theta_grid = polar_config.theta_grid
-    values     = polar_config.lift_table
-    
-    Uc = jnp.clip(U, U_grid[0], U_grid[-1])
-    thetac = jnp.clip(theta, theta_grid[0], theta_grid[-1])
-
-    i = jnp.searchsorted(U_grid, Uc, side='right') - 1
-    j = jnp.searchsorted(theta_grid, thetac, side='right') - 1
-
-    i = jnp.clip(i, 0, U_grid.shape[0] - 2)
-    j = jnp.clip(j, 0, theta_grid.shape[0] - 2)
-
-    U1, U2 = U_grid[i], U_grid[i + 1]
-    t1, t2 = theta_grid[j], theta_grid[j + 1]
-
-    Q11 = values[i, j]
-    Q12 = values[i, j + 1]
-    Q21 = values[i + 1, j]
-    Q22 = values[i + 1, j + 1]
-
-    denom = (U2 - U1) * (t2 - t1)
-
-    return (
-        Q11 * (U2 - Uc) * (t2 - thetac)
-        + Q21 * (Uc - U1) * (t2 - thetac)
-        + Q12 * (U2 - Uc) * (thetac - t1)
-        + Q22 * (Uc - U1) * (thetac - t1)
-    ) / denom
+def fast_interp_jax(U, theta, model):
+    """Local empirical lift polar, in the calibration's gram-force units."""
+    x = jnp.clip(theta, alpha_min, alpha_max) / np.deg2rad(15.0)
+    z = (jnp.clip(U, fan_min, fan_max) - 40.0) / 10.0
+    return jnp.dot(jnp.array([1.0, x, x*x, z, x*z, z*z]), model[:6])
 
 
-def predict_dynamics(
-    state,
-    motor_step
-):
+def predict_dynamics(state, motor_step, model):
     theta_w, theta_w_dot, theta_m = state
+    a0, a1, b0, b1 = model[6:10]
+    theta_trim = model[10]
     dt = mpc_config.model_dt
-    
-    # motor_step is limited to [-1, 1]: one physical motor action per dt.
     theta_m_next = theta_m + motor_step * delta_theta_j
     theta_m_dot = (theta_m_next - theta_m) / dt
-
-    theta_w_ddot = (
-        -dynamics_config.a1 * theta_w_dot
-        - dynamics_config.a0 * theta_w
-        + dynamics_config.b1 * theta_m_dot
-        + dynamics_config.b0 * theta_m_next
-    )
-
-    # Every call advances exactly one model interval.
+    theta_w_ddot = (-a1*theta_w_dot - a0*(theta_w-theta_trim)
+                    + b1*theta_m_dot + b0*theta_m_next)
     theta_w_dot_next = theta_w_dot + theta_w_ddot * dt
     theta_w_next = theta_w + theta_w_dot_next * dt
+    return jnp.array([theta_w_next, theta_w_dot_next, theta_m_next])
 
-    return jnp.array(
-        [theta_w_next, theta_w_dot_next, theta_m_next]
-    )
-
-
-
-    
-def tau_fan_jax(U):
-    # a_, b_, c_ = tau_poly_coeff_j
-    # return a_ * U * U + b_ * U + c_
-    b_, c_ = fan_config.tau_poly_coeff
-    return  b_ * U + c_
 
 def update_fan_delay_jax(U_cmd, U_delay_prev, fan_buffer):
     """
@@ -409,7 +370,8 @@ def mpc_cost_jax(
     fan_buffer0,
     U_cmd0,
     motor_cmd0,
-    d_hat
+    d_hat,
+    model
 ):
     """
     MPC cost with pitch and fan-duty control.
@@ -492,7 +454,8 @@ def mpc_cost_jax(
         # Mechanical state update.
         state_next = predict_dynamics(
             state,
-            motor_step
+            motor_step,
+            model
         )
 
         tk_next = (
@@ -514,7 +477,8 @@ def mpc_cost_jax(
         # not the constant minimum fan duty.
         L_model = fast_interp_jax(
             U_delay_next,
-            theta_w_next
+            theta_w_next,
+            model
         )
 
         L = L_model # + d_hat
@@ -624,7 +588,7 @@ lbfgsb_solver = LBFGSB(
 )
 
 
-def LBFGS_solve(u0,lu_bounds,state0,t_curr,U_delay0,fan_buffer0,U_cmd0,motor_cmd0,d_hat):
+def LBFGS_solve(u0,lu_bounds,state0,t_curr,U_delay0,fan_buffer0,U_cmd0,motor_cmd0,d_hat,model):
     
     lower_bounds = lu_bounds[0]
     upper_bounds = lu_bounds[1]
@@ -640,13 +604,14 @@ def LBFGS_solve(u0,lu_bounds,state0,t_curr,U_delay0,fan_buffer0,U_cmd0,motor_cmd
         U_cmd0=U_cmd0,
         motor_cmd0=motor_cmd0,
         d_hat=d_hat,
+        model=model,
     )
 
     u = jnp.clip(sol.params, lower_bounds, upper_bounds)
 
     return u, sol.state.iter_num, sol.state.value
 
-def LBFGSB_solve(u0,lu_bounds,state0,t_curr,U_delay0,fan_buffer0,U_cmd0,motor_cmd0,d_hat):
+def LBFGSB_solve(u0,lu_bounds,state0,t_curr,U_delay0,fan_buffer0,U_cmd0,motor_cmd0,d_hat,model):
     lower_bounds = lu_bounds[0]
     upper_bounds = lu_bounds[1]
 
@@ -662,6 +627,7 @@ def LBFGSB_solve(u0,lu_bounds,state0,t_curr,U_delay0,fan_buffer0,U_cmd0,motor_cm
         U_cmd0=U_cmd0,
         motor_cmd0=motor_cmd0,
         d_hat=d_hat,
+        model=model,
     )
 
     u = jnp.clip(sol.params, lower_bounds, upper_bounds)
@@ -674,7 +640,7 @@ lfbgsb_solve_jit              = jax.jit(LBFGSB_solve)
 
 #%% Other
 nameZero      = 'zeroEncoder.npy'
-zero_pitch     = np.load(path_config.zero_encoder + '/' +  nameZero,allow_pickle=True)
+zero_pitch = float(np.asarray(np.load(path_config.zero_encoder + '/' + nameZero)).item())
 
 curr_vel = 0 # duty cycle
 ind_lift = 0
@@ -713,8 +679,94 @@ def make_control_guess(fan_duty):
     guess[1::2] = fan_duty
     return guess
 
+
+serial_lock = Lock()
+recorder = None
+ser_encoder = ser_fan = None
+run_dir = None
+run_saved = True
+
+
+def read_encoder_rad():
+    """One bounded request; the recorder and motor share serial_lock."""
+    ser_encoder.write(b'P\n')
+    raw = ser_encoder.readline().decode('utf-8').strip()
+    # Same two-character response prefix and 14-bit scale as ENCODER.encoder.
+    count = int(raw[2:])
+    if not 0 <= count <= 16383:
+        raise ValueError('Invalid absolute encoder count')
+    degrees = count / 16383.0 * 360.0 - 180.0
+    return np.deg2rad(float(substract_zeroPitch(degrees, zero_pitch)))
+
+
+def fan_state_at(t):
+    return float(effective_duty_at(t, fan_t, fan_duty, tau_real, fan_dead_time))
+
+
+def save_twin_run(completed, stop_reason):
+    """Save numeric raw logs first, then update only from a completed run."""
+    global polar_coeff, wing_coeff, run_saved
+    data = recorder.snapshot(check=False)
+    # Re-align after acquisition has ended, so every complete force interval
+    # can be bracketed. Do not pair pre-action force with post-action pitch.
+    et, ea = data['encoder_t'], data['encoder_theta']
+    for i, (mid, duration) in enumerate(zip(force_t, force_duration)):
+        start, end = mid-duration/2, mid+duration/2
+        if len(et) < 2 or start < et[0] or end > et[-1]:
+            force_theta[i], force_theta_span[i] = np.nan, np.inf
+            continue
+        knots = np.r_[start, et[(et > start) & (et < end)], end]
+        angles = np.interp(knots, et, ea)
+        force_theta[i] = float(np.sum(np.diff(knots)*(angles[:-1]+angles[1:])/2)/duration)
+        force_theta_span[i] = float(np.ptp(angles))
+        force_lift[i] = force_raw_lift[i] - float(L_interp_noFlow(np.rad2deg(force_theta[i])))
+    np.savez(run_dir / 'twin_samples.npz', **data,
+             motor_t=np.asarray(motor_t), motor_angle=np.asarray(motor_angle),
+             motor_duration=np.asarray(motor_duration),
+             fan_t=np.asarray(fan_t), fan_duty=np.asarray(fan_duty),
+             force_t=np.asarray(force_t), force_duration=np.asarray(force_duration),
+             force_theta=np.asarray(force_theta), force_theta_span=np.asarray(force_theta_span),
+             lift=np.asarray(force_lift), raw_calibrated_lift=np.asarray(force_raw_lift),
+             effective_duty=np.asarray(force_duty), effective_duty_span=np.asarray(force_duty_span),
+             polar_before=polar_coeff, wing_before=wing_coeff)
+    rejected = {'accepted': False, 'reason': stop_reason}
+    polar_report, wing_report = rejected.copy(), rejected.copy()
+    if completed and twin_enabled:
+        # Quasi-steady lift polar: reject force batches spanning fast wing motion.
+        good = np.asarray(force_theta_span) <= np.deg2rad(0.5)
+        good &= np.asarray(force_duty_span) <= 1.0
+        good &= np.isfinite(force_theta) & np.isfinite(force_lift) & np.isfinite(force_duty)
+        good &= np.abs(force_theta) <= alpha_max
+        polar_coeff, polar_report = fit_polar(
+            np.asarray(force_theta)[good], np.asarray(force_duty)[good],
+            np.asarray(force_lift)[good], polar_coeff)
+        # Pulse acknowledgement gives a timing interval, not hardware timing.
+        timing_limit = 2*np.pi / np.sqrt(wing_coeff[0]) / 10.0
+        if (max(motor_duration, default=0.0) > timing_limit
+                or np.max(data['query_duration'], initial=0.0) > timing_limit):
+            wing_report = {'accepted': False, 'reason': 'Serial timing uncertainty too large for wing bandwidth'}
+        else:
+            wing_coeff, wing_report = fit_wing(
+                data['encoder_t'], data['encoder_theta'], motor_t, motor_angle,
+                wing_coeff, model_dt=mpc_config.model_dt)
+    np.savez(run_dir / 'twin_model.npz', polar_coeff=polar_coeff, wing_coeff=wing_coeff)
+    report = {'completed': bool(completed), 'stop_reason': stop_reason,
+              'polar': polar_report, 'wing': wing_report,
+              'polar_order': ['1', 'x', 'x^2', 'z', 'x*z', 'z^2'],
+              'wing_order': ['a0', 'a1', 'b0', 'b1'],
+              'theta_trim_rad': theta_trim, 'fan_tau_s': tau_real,
+              'fan_dead_time_s': fan_dead_time, 'model_dt_s': mpc_config.model_dt,
+              'encoder_target_period_s': encoder_period,
+              'reference_case': reference_case, 'force_unit': 'gram-force'}
+    (run_dir / 'twin_report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+    print('After-run polar fit:', polar_report)
+    print('After-run wing fit:', wing_report)
+    run_saved = True
+
 lc_pool = None
 try:
+    ser_encoder = serial.Serial(hardware_config.encoder_port, 115200, timeout=0.1)
+    ser_fan = serial.Serial(hardware_config.fan_port, 115200, timeout=1)
     t_r_prev_sim = 0.0
 
     U_cmd_curr = fan_initial
@@ -798,7 +850,8 @@ try:
         fan_buffer_warm,
         U_cmd_warm,
         motor_cmd_warm,
-        d_hat_warm
+        d_hat_warm,
+        model_j
         )
     u_warm_result, n_iter_warm, cost_warm = lfbgsb_solve_jit(
         u_warm,
@@ -809,7 +862,8 @@ try:
         fan_buffer_warm,
         U_cmd_warm,
         motor_cmd_warm,
-        d_hat_warm
+        d_hat_warm,
+        model_j
     )
 
     u_warm_result.block_until_ready()
@@ -855,11 +909,11 @@ try:
         
         print('We are at {} deg'.format(get_positionDegree(ser_encoder)-zero_pitch))
         setDelayMotor_arduino(ser_encoder, 100000)
-        gotoPitchAngle_arduino(ser_encoder, 8)
+        gotoPitchAngle_arduino(ser_encoder, zero_pitch + 8)
         setDelayMotor_arduino(ser_encoder, delay_motor)
 
         # Take some rest
-        nsec = 2
+        nsec = max(2.0, 5*tau_real)  # steady fan initial state for lag replay
         print('Sleep for {} s'.format(nsec))
         time.sleep(nsec)
         
@@ -870,7 +924,9 @@ try:
         # =========================
         theta_w_curr = np.deg2rad(theta_deg)
         theta_w_dot  = 0.0
-        theta_m_curr = np.deg2rad(theta_deg)
+        theta_trim = theta_w_curr
+        theta_m_curr = 0.0  # commanded motor displacement from settled trim
+        model_j = jnp.asarray(np.r_[polar_coeff, wing_coeff, theta_trim], dtype=jnp.float32)
         
         # Reset bookeeping
         u_list, t_list, angle_list,angle_dot_list, angle_mot_list          = [], [], [], [], []
@@ -902,11 +958,26 @@ try:
         start_time = time.perf_counter() 
         t0 = np.copy(start_time)
         previous_angle_time = None
+        motor_t, motor_angle, motor_duration = [0.0], [0.0], []
+        fan_t, fan_duty = [0.0], [U_cmd_curr]
+        force_t, force_duration, force_theta, force_theta_span = [], [], [], []
+        force_lift, force_raw_lift, force_duty, force_duty_span = [], [], [], []
+        angle_time_list = []
+        run_dir = Path(folder_out) / f'run_{ii+1:03d}'
+        run_dir.mkdir(parents=True, exist_ok=True)
+        run_saved = False
+        run_completed = True
+        recorder = EncoderRecorder(read_encoder_rad, serial_lock, period=encoder_period)
+        recorder.start(t0)
+        # Acquire a settled initial value before the first force batch/action.
+        time.sleep(2*encoder_period)
+        recorder.check()
 
         while tcurr < tf:
 
             print(tcurr)
             iteration_start = time.perf_counter()
+            recorder.check()
             t_lift_sample = time.perf_counter() - t0
 
             if MPC_ON:
@@ -928,6 +999,7 @@ try:
                 # Measure force : outlier filtering - multithreading
                 start_time_lc = time.perf_counter() 
                 results = list(lc_pool.map(read_one, hx_list))
+                end_time_lc = time.perf_counter()
 
                 X_test = np.column_stack(results)
                 X_test_mat = np.vstack((X_test_mat,X_test))
@@ -985,8 +1057,37 @@ try:
                 #X_test_mat = np.vstack((X_test_mat,X_test))
                 #print('-- \n',X_test)
                 LD_i = rawToForce(np.atleast_2d(X_test).T, ridge_model,basis_type=basis_type,scaler=scaler)
-                L_meas_k = LD_i[ind_lift,:] - L_interp_noFlow(np.rad2deg(theta_w_curr))
-                t_lift_sample = time.perf_counter() - t0
+                t_lift_sample = 0.5*(start_time_lc + end_time_lc) - t0
+                force_angle = recorder.mean_angle(start_time_lc-t0, end_time_lc-t0)
+                sample_data = recorder.snapshot()
+                inside = ((sample_data['encoder_t'] >= start_time_lc-t0)
+                          & (sample_data['encoder_t'] <= end_time_lc-t0))
+                angle_span = (np.ptp(sample_data['encoder_theta'][inside])
+                              if np.count_nonzero(inside) >= 2 else np.inf)
+                tare_angle = force_angle if np.isfinite(force_angle) else theta_w_curr
+                L_meas_k = LD_i[ind_lift,:] - L_interp_noFlow(np.rad2deg(tare_angle))
+                U_delay = fan_state_at(time.perf_counter()-t0)
+                force_t.append(t_lift_sample)
+                force_duration.append(end_time_lc-start_time_lc)
+                force_theta.append(force_angle)
+                force_theta_span.append(angle_span)
+                force_lift.append(float(np.median(L_meas_k)))  # before temporal LPF
+                force_raw_lift.append(float(np.median(LD_i[ind_lift, :])))
+                force_duty.append(fan_state_at(t_lift_sample))
+                force_duty_span.append(abs(fan_state_at(end_time_lc-t0)-fan_state_at(start_time_lc-t0)))
+                # Initialize this MPC solve from the most recent measured state.
+                _, theta_w_curr = recorder.latest()
+                if sample_data['encoder_t'].size >= 5:
+                    ts = sample_data['encoder_t'][-5:]
+                    ys = sample_data['encoder_theta'][-5:]
+                    theta_w_dot = float(np.polyfit(ts-ts[-1], ys, 1)[0])
+                state0_j = jnp.array([theta_w_curr, theta_w_dot, theta_m_curr], dtype=jnp.float32)
+                t_curr_j = jnp.array(time.perf_counter()-t0, dtype=jnp.float32)
+                U_delay_j = jnp.array(U_delay, dtype=jnp.float32)
+                # Reconstruct commanded duty history for the MPC delay buffer.
+                history_t = float(t_curr_j) - np.arange(fan_buffer_length-1, -1, -1)*mpc_config.model_dt
+                history_i = np.maximum(np.searchsorted(fan_t, history_t, side='right')-1, 0)
+                fan_buffer_j = jnp.asarray(np.asarray(fan_duty)[history_i], dtype=jnp.float32)
                 print('LC thread dt',time.perf_counter() - start_time_lc)
 
 
@@ -996,7 +1097,7 @@ try:
                 if remove_outlier_RT:
                     L_meas_k = np.median(L_meas_k)
                 else:
-                    L_meas_k = L_meas_k #np.mean(L_meas_k)
+                    L_meas_k = np.mean(L_meas_k)
                 L_noFilter_list.append(L_meas_k)
                 # LPF
                 if not filter_initialized:
@@ -1005,7 +1106,7 @@ try:
                 else:
                     L_filtered += alpha * (L_meas_k - L_filtered)
                 L_meas_k = L_filtered
-                L_model  = fast_interp_jax(U_delay, theta_w_curr)
+                L_model  = fast_interp_jax(U_delay, theta_w_curr, model_j)
                 print('Meas:', L_meas_k,'Model:', L_model, 'Ref:', L_ref_jax(tcurr))
                 e = L_meas_k - L_model
                 d_hat = (1-K)*d_hat + K * e
@@ -1034,7 +1135,8 @@ try:
                         fan_buffer_j,
                         U_cmd_curr_j,
                         motor_cmd_previous_j,
-                        d_hat
+                        d_hat,
+                        model_j
                         )
                 elif q_solver == "lbfgsd":
                     u_seq_j, n_iter_j, cost_j = lfbgsb_solve_jit(
@@ -1047,6 +1149,7 @@ try:
                         U_cmd_curr_j,
                         motor_cmd_previous_j,
                         d_hat,
+                        model_j,
                         )
                 
                 u_seq = np.array(u_seq_j)
@@ -1067,7 +1170,10 @@ try:
 
             # Apply the first optimized fan command to the hardware.
             if not np.isclose(U_cmd_new, U_cmd_curr):
+                fan_start = time.perf_counter()-t0
                 set_allfans_fast(ser_fan, U_cmd_new)
+                fan_t.append(0.5*(fan_start + time.perf_counter()-t0))
+                fan_duty.append(U_cmd_new)
             U_cmd_curr = U_cmd_new
 
             direction = int(np.sign(pulse_command))
@@ -1077,10 +1183,17 @@ try:
             
             t_before_pulses = time.perf_counter()
             for _ in range(npulses):
-                moveOneStepWait_arduino(ser_encoder, -direction)
+                recorder.check()
+                with serial_lock:
+                    pulse_start = time.perf_counter()-t0
+                    moveOneStepWait_arduino(ser_encoder, -direction)
+                    pulse_end = time.perf_counter()-t0
+                theta_m_curr += direction * delta_theta
+                motor_t.append(0.5*(pulse_start+pulse_end))
+                motor_angle.append(theta_m_curr)
+                motor_duration.append(pulse_end-pulse_start)
             
             
-            theta_m_curr += npulses * direction * delta_theta
             motor_cmd_previous = pulse_command
 
             
@@ -1096,38 +1209,18 @@ try:
             u_list.append([pulse_command, U_cmd_curr])
             
              # State var
-            a_tmp = np.zeros(nmean_angle) # nmean measurement of angle
-            t_tmp = np.zeros_like(a_tmp)  # nmean measurement of time
-            for i in range(nmean_angle):
-                a_tmp[i] = substract_zeroPitch(get_positionDegree(ser_encoder),zero_pitch)
-                t_tmp[i] = time.perf_counter() - t0
-            angle_list.append(np.mean(a_tmp))
-            # Lift was sampled before the motor action; use its actual timestamp.
+            # The recorder owns encoder reads while this run is active.
+            angle_measurement_time, theta_w_curr = recorder.latest()
+            angle_list.append(np.rad2deg(theta_w_curr))
+            angle_time_list.append(angle_measurement_time)
             t_list.append(t_lift_sample)
-            
             angle_mot_list.append(np.rad2deg(theta_m_curr))
-            theta_w_curr = np.deg2rad(angle_list[-1]) # state[0] for next MPC computation
-            
-            #state_next = predict_dynamics(state0_j,-jnp.array(u_apply))
-            #theta_w_curr, theta_w_dot, theta_m_curr = state_next
-            #L_list.append(float(fast_interp_jax(U_delay, theta_w_curr[0])))
-            #angle_list.append(np.rad2deg(theta_w_curr[0]))
-            #angle_dot_list.append(np.rad2deg(theta_w_dot))
-            #t_list.append(tcurr)
-
-            ## vel computation: 
-            # ~ # instantaneous fd: very noisy
-            theta_w_dot = np.mean(np.diff(np.deg2rad(a_tmp))/np.diff(t_tmp))
-            # ~ #2-step fd:
-            angle_measurement_time = float(np.mean(t_tmp))
-            if len(angle_list)>1 and previous_angle_time is not None:
-                theta_w_dot = np.deg2rad(angle_list[-1] - angle_list[-2]) / (
-                    angle_measurement_time - previous_angle_time
-                )
-            else:
-                theta_w_dot = 0
+            samples = recorder.snapshot()
+            ts = samples['encoder_t'][-5:]
+            ys = samples['encoder_theta'][-5:]
+            theta_w_dot = float(np.polyfit(ts-ts[-1], ys, 1)[0]) if ts.size >= 2 else 0.0
             previous_angle_time = angle_measurement_time
-            
+
             # LPF on theta_dot
             if not filter_thetaDot_initialized:
                 theta_w_dot_curr_filtered = theta_w_dot
@@ -1142,7 +1235,8 @@ try:
 
             if np.abs(angle_list[-1]) > 17:
                 print('STOPPING',angle_list[-1])
-                break; 
+                run_completed = False
+                break
 
             #stop_flag = True 
 
@@ -1154,18 +1248,8 @@ try:
                 u_guess[-1] = u_seq[-1]
 
 
-            # Propagate the estimated physical fan state over the actual loop
-            # duration using the same model_dt and delay buffer as the MPC.
-            dt_real = time.perf_counter() - iteration_start
-            n_fan_steps = max(1, int(round(dt_real / mpc_config.model_dt)))
-            for _ in range(n_fan_steps):
-                buffer_fan.append(float(U_cmd_curr))
-                U_delayed_command = buffer_fan[0] if fan_delay_steps > 0 else U_cmd_curr
-                # ~ tau_real = float(fan_config.tau_interp(abs(U_delayed_command - U_delay)))
-                # ~ tau_real = max(tau_real, mpc_config.model_dt)
-                U_delay += mpc_config.model_dt * (U_delayed_command - U_delay) / tau_real
-                U_delay = float(np.clip(U_delay, fan_min, fan_max))
-
+            # Exact replay includes load-cell reads, solve time, pulses and idle time.
+            U_delay = fan_state_at(time.perf_counter()-t0)
             U_delay_list.append(U_delay)
 
             tcurr_prev = tcurr
@@ -1178,14 +1262,20 @@ try:
                dt_loop_list.append(iteration_elapsed)
             it_in_ep += 1
             remaining = mpc_config.dT_sc_control - iteration_elapsed
-            # if remaining > 0:
-            #     time.sleep(remaining)
+            if remaining > 0:
+                time.sleep(remaining)
             if remaining <0:
                 print(
                     'WARNING: control-period overrun by {:.4f} s'.format(
                         -remaining
                     )
                 )
+        recorder.stop()
+        save_twin_run(run_completed, 'completed' if run_completed else 'pitch limit stop')
+        np.save(run_dir / 'angle_t.npy', np.asarray(angle_time_list))
+        if not run_completed:
+            stop_smoothfan(ser_fan, U_cmd_curr)
+            stop_fan(ser_fan)
         #print('Tau used',tau_list)
         L_list_list.append(L_list)
         Lmodel_list_list.append(Lmodel_list)
@@ -1203,27 +1293,35 @@ try:
         U_delay_list_list.append(U_delay_list)
         iter_num_list_list.append(iter_num_list)
         print("--- %s seconds ---" % (tcurr))
+        if not run_completed:
+            break
 
 except KeyboardInterrupt:
-    print('Switching off smoothly the fans')	
-    stop_smoothfan(ser_fan, U_cmd_curr)
-    print("Interrupted by user (Ctrl+C). Saving what we have...")
+    print("Interrupted by user (Ctrl+C). Saving acquired samples without fitting.")
 
 except Exception as e:
-    print('Switching off smoothly the fans')	
-    stop_smoothfan(ser_fan, U_cmd_curr)
-    print(f"Exception occurred: {e}. Saving what we have...")
-    raise  # optional: re-raise so you still see the traceback
-    
+    print(f"Experiment failed: {e}. Saving acquired samples without fitting.")
+    raise
+
 finally:
-    if lc_pool is not None:
-        lc_pool.shutdown(wait=True)
-    
-    print('Switching off smoothly the fans')	
-    stop_smoothfan(ser_fan, U_cmd_curr)
-    stop_fan(ser_fan)
-    time.sleep(1)
-    
+    # Stop the sampler before touching the shared encoder port or saving its log.
+    try:
+        if recorder is not None:
+            recorder.stop()
+    finally:
+        if ser_fan is not None:
+            try:
+                stop_smoothfan(ser_fan, U_cmd_curr)
+            finally:
+                stop_fan(ser_fan)
+                ser_fan.close()
+        if ser_encoder is not None:
+            ser_encoder.close()
+        if lc_pool is not None:
+            lc_pool.shutdown(wait=True)
+        if not run_saved and recorder is not None:
+            save_twin_run(False, 'interrupted or failed')
+
     u_list_list = np.array(u_list_list,dtype=object)
     angle_list_list = np.array(angle_list_list,dtype=object)
     angle_dot_list_list = np.array(angle_dot_list_list,dtype=object)

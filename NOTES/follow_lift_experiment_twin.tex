@@ -1,0 +1,221 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=21mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{2em}
+\urlstyle{tt}
+\title{After-experiment twinning for the follow-lift bench}
+\author{}
+\date{30 September 2026}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+\section*{1. Models passed to MPC}
+The existing follow-lift driver runs each repetition with fixed model
+coefficients. After a completed repetition, force and absolute wing-encoder
+records are used to propose two independent updates: an empirical lift polar
+and a second-order wing model. Accepted coefficients enter the next repetition.
+The implementation comprises the original MPC driver,
+\path{experiment_twin.py} (NumPy/SciPy estimation), and
+\path{twin_acquisition.py} (timestamped acquisition and fan-history replay).
+Only lift is fitted; drag is outside this implementation.
+
+\textbf{Lift polar.}
+Let $\theta$ be the absolute wing pitch in radians and $U_e$ the effective fan
+duty in percent, obtained from the fixed fan-lag model. Use
+\begin{equation}
+ x=\frac{\theta}{15\pi/180},\qquad z=\frac{U_e-40}{10},\qquad
+ \widehat L(\theta,U_e)
+ =c_0+c_1x+c_2x^2+c_3z+c_4xz+c_5z^2 .
+\end{equation}
+This six-parameter surface captures pitch slope/curvature, fan dependence,
+and pitch--fan coupling while remaining linear in its coefficients.
+\path{initial_polar} obtains the initial coefficients from the existing,
+no-flow-tare-corrected calibration table, restricted to $|\theta|\le15^\circ$.
+The table is indexed by fan duty, then pitch.
+
+The calibration force unit is \emph{gram-force} (gf):
+$L_{\mathrm N}=0.00980665L_{\mathrm{gf}}$.
+Consequently the $c_i$ have force units. This is not a nondimensional $C_L$
+polar: neither measured dynamic pressure nor a lift-coefficient normalization
+is supplied. The current controller operates over $30\le U\le50\%$ and uses
+the existing pitch range $[-15^\circ,15^\circ]$ in its polar evaluation.
+
+\textbf{Wing dynamics about a settled trim.}
+At the start of each repetition, define $y=\theta-\theta_{\rm trim}$ and reset
+the commanded motor displacement $m$ to zero. The fitted equation is
+\begin{equation}
+ \ddot y+a_1\dot y+a_0y=b_0m+b_1\dot m,
+ \qquad p=(a_0,a_1,b_0,b_1).
+ \label{eq:wing}
+\end{equation}
+Here $a_0,b_0$ have units $\mathrm{s}^{-2}$ and $a_1,b_1$ have units
+$\mathrm{s}^{-1}$. Initially,
+$a_0=b_0=109.44^2$, $a_1=2(0.029)(109.44)$, and $b_1=-5.12$.
+The estimator subtracts the first measured wing angle and initial motor value;
+it also fits an initial angular velocity as a nuisance variable.
+
+The input $m$ is the signed integral of issued motor pulses,
+$m(t)=\Delta\theta\sum_{t_j\le t}s_j$, with
+$\Delta\theta=2\pi/1600$ and $s_j\in\{-1,+1\}$.
+There is no separate motor encoder in this estimator: correct pulse execution,
+sign, and step calibration are assumed. Missed steps or backlash can bias the
+identified coefficients.
+Between motor events, \path{predict_wing} evaluates the exact constant-input
+solution at the actual encoder timestamps. At an event,
+\begin{equation}
+ y(t_j^+)=y(t_j^-),\qquad
+ \dot y(t_j^+)-\dot y(t_j^-)=b_1\Delta m_j .
+\end{equation}
+This zero-order-hold approximation treats a pulse as a motor-position jump.
+Measured encoder angles are not differentiated for identification.
+
+\newpage
+\section*{2. Data and the update decision}
+\textbf{Timestamped measurements.}
+A background recorder targets one raw absolute-encoder query every
+$0.005\,\mathrm{s}$ (200 Hz). Encoder queries and motor commands share a serial
+lock, preventing interleaved requests on the same connection. Each query and
+acknowledged motor pulse is timestamped at the midpoint of its request/response
+interval; its duration is also saved. These host timestamps are approximations
+to physical measurement and actuation times.
+
+Force batches are associated with their acquisition interval and midpoint.
+Pitch is aligned to the batch, the no-flow tare is removed, and the median
+batch lift is used before temporal low-pass filtering. The polar fit selects
+quasi-steady batches with pitch span at most $0.5^\circ$ and effective-duty
+change at most one percentage point. The fixed fan model is
+\begin{equation}
+ \tau_f\dot U_e+U_e=U_{\rm cmd}(t-T_d),\qquad
+ \tau_f=1.6\,\mathrm{s},\quad T_d=0\ \text{by default}.
+\end{equation}
+Command timestamps reconstruct $U_e$ for the force samples. Fan lag and delay
+are held fixed during twinning to avoid fitting them simultaneously with the
+polar. Their errors can still appear as polar error. The driver allows the
+initial fan state to settle for at least $5\tau_f$ before recording a run.
+
+\textbf{Chronological validation.}
+For each fit, the first 75\% of its eligible samples are training data and the
+last 25\% are held out. The polar fit solves
+\begin{equation}
+ \min_c\ \frac{1}{n}\|\Phi c-L\|_2^2
+       +0.01\|c-c_{\rm previous}\|_2^2,
+ \qquad \Phi_i=(1,x_i,x_i^2,z_i,x_iz_i,z_i^2).
+\end{equation}
+The wing fit uses bounded nonlinear least squares on simulated angle errors,
+with a weak prior penalty on scaled physical parameters. It jointly estimates
+initial velocity, uses positive bounds on $a_0,a_1,b_0$, and allows $b_1$ to
+change sign. Its observability check uses the data Jacobian without the prior
+rows, after projecting out the initial-velocity nuisance direction.
+
+\begin{center}
+\small
+\begin{tabular}{p{0.20\linewidth}p{0.72\linewidth}}
+\hline
+Fit & Main eligibility checks \\
+\hline
+Lift polar & At least 30 eligible force samples; training pitch span
+$\ge2^\circ$ and duty span $\ge2$ percentage points;
+six independent features with condition number $\le10^4$. \\
+Wing dynamics & At least 120 encoder samples spanning $0.5\,\mathrm{s}$;
+at least five training motor-event entries; motor span $\ge0.5^\circ$,
+wing span $\ge0.2^\circ$; physical data-Jacobian condition number $\le10^5$.
+\\
+\hline
+\end{tabular}
+\end{center}
+
+With $f_n=\sqrt{a_{0,\rm previous}}/(2\pi)$, the wing fit additionally requires
+median encoder spacing $\le1/(8f_n)$ and maximum spacing $\le1/(4f_n)$.
+The driver rejects it if any motor or encoder transaction duration exceeds
+$1/(10f_n)$. Initially $f_n\simeq17.4\,\mathrm{Hz}$: approximately 7.2 ms
+median spacing, 14.4 ms maximum gap, and 5.7 ms transaction duration are allowed.
+The target sampling rate alone does not establish these conditions.
+The roughly 5 Hz control/force averages cannot identify these fast transients.
+
+An eligible proposal is blended with the previous model using weight 0.25.
+The polar blend is reduced further if necessary to cap its largest predicted
+change over recorded samples at $\max(5\,\mathrm{gf},0.25\,\mathrm{range}(L))$.
+The \emph{blended} model must reduce held-out RMSE by at least 1\%.
+The wing candidate must also remain stable under MPC's semi-implicit Euler
+step. A failed check retains the previous coefficients and records a reason;
+the polar and wing decisions are independent.
+
+\newpage
+\section*{3. MPC integration and use}
+The MPC receives the current model explicitly as the 11-element JAX array
+\begin{equation}
+ \mathcal M=(c_0,c_1,c_2,c_3,c_4,c_5,a_0,a_1,b_0,b_1,
+             \theta_{\rm trim}).
+\end{equation}
+Passing this array through the compiled objective and prediction functions
+ensures that accepted coefficients affect subsequent MPC solves. The model
+is frozen within a repetition. After recording stops, the completed run is
+saved and fitted; the next repetition rebuilds $\mathcal M$ with accepted
+coefficients and its newly settled trim. An interrupted or pitch-limit-stopped
+run is saved without updating the model.
+
+The control problem remains follow-lift with motor pulses and fan duty as
+inputs, the existing tracking/control penalties, bounded motor and fan
+commands, and the pitch penalty/stop logic. The current defaults are a
+1.5 s prediction horizon, 0.2 s planned control interval, 0.005 s model step,
+15 s repetitions, and five repetitions. Actual loop and acquisition times
+are recorded. The current fan bounds are $30$--$50\%$, motor commands are
+bounded by $\pm20$ pulses, and the measured pitch stop is $17^\circ$.
+The pitch penalty is not a hard feasibility guarantee.
+
+\textbf{Configuration and launch.}
+Use the bench environment with its existing calibration files, serial/GPIO
+drivers, NumPy, SciPy, JAX, and JAXopt. Check the inline
+\path{hardware_config} serial ports and calibration numbers in the driver.
+The default driver root is \path{CODE/EXPERIMENT/gliding_rl};
+\path{GLIDING_BENCH_DRIVERS} overrides that directory.
+From the repository root, launch:
+
+\begin{quote}\small
+\texttt{python }
+\path{CODE/EXPERIMENT/followLift/MPC/MPCJAX_online_2dof_50MultipleActions_gpt_3_gptref.py}
+\end{quote}
+
+Set \path{twin_enabled = True} to enable after-run fitting.
+By default \path{initial_twin_file = None}, so the calibration table and coarse
+wing parameters initialize the model. To resume, set \path{initial_twin_file}
+to an earlier run's \path{twin_model.npz}; the script checks coefficient shapes,
+finiteness, positivity where required, and discrete wing stability. Trim is
+remeasured at the next run start.
+
+Each run writes a subdirectory under the driver's
+\path{CL_data/gpt_ref_twin/<timestamp>/run_<number>}:
+\begin{itemize}
+ \item \path{twin_samples.npz}: raw encoder angles/times and query durations,
+ motor events and transaction durations, fan commands, aligned force records,
+ and the coefficients used for that repetition.
+ \item \path{twin_model.npz}: the resulting six polar and four wing coefficients,
+ including unchanged prior values for a rejected fit.
+ \item \path{twin_report.json}: completion status, independent fit decisions,
+ rejection reasons, available validation metrics, parameter ordering,
+ units, trim, and timing/model settings.
+\end{itemize}
+
+\textbf{Interpretation and limits.}
+Follow-lift control may keep pitch and fan duty too correlated or nearly
+constant to identify all coefficients. Reference amplitudes should produce
+repeatable variations above measured noise levels $\sigma_L$ and
+$\sigma_\theta$, while respecting the existing operating limits. Excitation
+comes from the chosen lift reference; the code adds no identification dither.
+The gates check local numerical identifiability, not statistical consistency.
+Closed-loop noise correlation, tare/calibration errors, omitted aerodynamic
+dynamics, uncertain fan lag, pulse timing, and missed steps can bias estimates.
+Held-out improvement is evidence on that record, not a guarantee for every
+future experiment. Inspect the saved reports and predictions before drawing
+physical conclusions from parameter changes.
+
+The estimator has offline synthetic-data tests, including an independent
+SciPy state-space comparison, noisy parameter recovery, and rejection cases.
+The implementation has not been validated on the physical test bench.
+
+\end{document}
