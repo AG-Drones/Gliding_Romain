@@ -1,0 +1,11 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+Lift MPC: 289 steps in 13.94 s; x=8.00 m, h=9.38 m; outcome=finished.
+LQR lift tracking RMSE: 0.03267 N
+CHECK outcome finished time 1.4449999999999998 final [ 8.002721    9.37522     4.182721   -0.31611788]
+CHECK maximum_abs_vz 0.73818135
+CHECK max_abs_wind [1.4999967 0.       ] noise std=0 as current simulation
+CHECK obstacle 2.0 min_distance 0.596540075777003 required 0.25
+CHECK obstacle 4.0 min_distance 0.5656411267031635 required 0.25
+CHECK obstacle 6.0 min_distance 0.5663044082746502 required 0.25

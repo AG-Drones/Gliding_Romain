@@ -1,0 +1,8 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+t=0.00 s: lift=0.2609 N, MPC=16.003 s, iterations=100, constraint_violation=3.7e-16, line_search_failed=False
+t=0.01 s: lift=0.2640 N, MPC=1.118 s, iterations=31, constraint_violation=1.11e-15, line_search_failed=False
+MPC returned an infeasible plan: residual=5.43e-05
+Lift MPC: 4 steps in 58.21 s; x=0.12 m, h=10.00 m; outcome=infeasible_plan.
+SHORT_100HZ infeasible_plan 1 2 [ 0.11969283  9.99973     5.9753914  -0.02114353]

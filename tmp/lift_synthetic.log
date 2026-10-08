@@ -1,0 +1,7 @@
+t=0.00 s: lift=0.2835 N, MPC=11.657 s, iterations=60, error=2.32, line_search_failed=False
+t=0.20 s: lift=0.2841 N, MPC=0.887 s, iterations=60, error=1.57, line_search_failed=True
+t=0.40 s: lift=0.3195 N, MPC=0.418 s, iterations=60, error=0.658, line_search_failed=False
+t=0.60 s: lift=0.2050 N, MPC=0.963 s, iterations=60, error=0.53, line_search_failed=True
+t=0.80 s: lift=0.3620 N, MPC=1.083 s, iterations=60, error=2.17, line_search_failed=True
+t=1.00 s: lift=0.4715 N, MPC=1.646 s, iterations=60, error=0.534, line_search_failed=True
+Lift MPC: 240 steps in 19.51 s; x=5.63 m, h=10.00 m; outcome=vertical_speed_limit.

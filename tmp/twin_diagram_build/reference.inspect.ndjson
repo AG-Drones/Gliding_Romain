@@ -1,0 +1,75 @@
+{"kind":"layout","layoutId":"/ppt/slideMasters/slideMaster1.xml","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"/ppt/slideLayouts/slideLayout1.xml","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/y90nupkv","slide":1,"title":"MPC and force-tracking architecture","textShapes":26}
+{"kind":"textbox","id":"sh/ylsjipw7","slide":1,"name":"text-1","text":"MPC and force-tracking architecture","textPreview":"MPC and force-tracking architecture","textChars":35,"textLines":1,"bbox":[48,35,1495,65]}
+{"kind":"textbox","id":"sh/547294r6","slide":1,"name":"text-2","text":"Current gliding simulation, with the wing plant prepared for replacement by the testbench","textPreview":"Current gliding simulation, with the wing plant prepared for replacement by the testbench","textChars":89,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"textbox","id":"sh/7qp4be9c","slide":1,"name":"text-3","text":"Course","textPreview":"Course","textChars":6,"textLines":1,"bbox":[56,294,138,40]}
+{"kind":"textbox","id":"sh/65g3298r","slide":1,"name":"text-4","text":"Target\nObstacles","textPreview":"Target | Obstacles","textChars":16,"textLines":2,"bbox":[56,340,138,80]}
+{"kind":"textbox","id":"sh/sryl4zqx","slide":1,"name":"text-5","text":"Lift MPC","textPreview":"Lift MPC","textChars":8,"textLines":1,"bbox":[286,294,228,40]}
+{"kind":"textbox","id":"sh/fu94fe98","slide":1,"name":"text-6","text":"Flight model + polar\nPredicts L_ref, D_ref","textPreview":"Flight model + polar | Predicts L_ref, D_ref","textChars":42,"textLines":2,"bbox":[286,340,228,80]}
+{"kind":"textbox","id":"sh/wn6dc7eh","slide":1,"name":"text-7","text":"Force PI","textPreview":"Force PI","textChars":8,"textLines":1,"bbox":[626,294,208,40]}
+{"kind":"textbox","id":"sh/hofulsf2","slide":1,"name":"text-8","text":"Inverse polar + PI\nLift-error correction","textPreview":"Inverse polar + PI | Lift-error correction","textChars":40,"textLines":2,"bbox":[626,340,208,80]}
+{"kind":"textbox","id":"sh/vmdcj2xw","slide":1,"name":"text-9","text":"Inner LQR","textPreview":"Inner LQR","textChars":9,"textLines":1,"bbox":[946,294,198,40]}
+{"kind":"textbox","id":"sh/4r6dg7et","slide":1,"name":"text-10","text":"Wing-state feedback\nMotor pulses","textPreview":"Wing-state feedback | Motor pulses","textChars":32,"textLines":2,"bbox":[946,340,198,80]}
+{"kind":"textbox","id":"sh/ipovexwn","slide":1,"name":"text-11","text":"Wing plant","textPreview":"Wing plant","textChars":10,"textLines":1,"bbox":[1266,294,268,40]}
+{"kind":"textbox","id":"sh/3qxwn2x8","slide":1,"name":"text-12","text":"Motor + flexible wing\nAerodynamic forces","textPreview":"Motor + flexible wing | Aerodynamic forces","textChars":40,"textLines":2,"bbox":[1266,340,268,80]}
+{"kind":"textbox","id":"sh/90ve1w7q","slide":1,"name":"text-17","text":"L_ref","textPreview":"L_ref","textChars":5,"textLines":1,"bbox":[531,316,78,32]}
+{"kind":"textbox","id":"sh/p4bu5s76","slide":1,"name":"text-20","text":"θ_ref","textPreview":"θ_ref","textChars":5,"textLines":1,"bbox":[851,316,78,32]}
+{"kind":"textbox","id":"sh/wzy1szid","slide":1,"name":"text-23","text":"Pulses","textPreview":"Pulses","textChars":6,"textLines":1,"bbox":[1162,316,85,32]}
+{"kind":"textbox","id":"sh/h072l4jy","slide":1,"name":"text-24","text":"Two-stage force controller","textPreview":"Two-stage force controller","textChars":26,"textLines":1,"bbox":[628,221,510,35]}
+{"kind":"textbox","id":"sh/i1gje90j","slide":1,"name":"text-25","text":"MPC update: 0.05 s","textPreview":"MPC update: 0.05 s","textChars":18,"textLines":1,"bbox":[270,234,270,35]}
+{"kind":"textbox","id":"sh/j2pkne14","slide":1,"name":"text-26","text":"Controller / plant step: 0.005 s","textPreview":"Controller / plant step: 0.005 s","textChars":32,"textLines":1,"bbox":[629,248,522,28]}
+{"kind":"textbox","id":"sh/43y1gji9","slide":1,"name":"text-27","text":"Fixed fan duty + wind gusts","textPreview":"Fixed fan duty + wind gusts","textChars":27,"textLines":1,"bbox":[1230,196,325,35]}
+{"kind":"textbox","id":"sh/or6hcvu5","slide":1,"name":"text-34","text":"Wing angle and rate","textPreview":"Wing angle and rate","textChars":19,"textLines":1,"bbox":[1058,488,280,32]}
+{"kind":"textbox","id":"sh/lwzy90ry","slide":1,"name":"text-39","text":"Measured lift L_meas","textPreview":"Measured lift L_meas","textChars":20,"textLines":1,"bbox":[755,551,425,32]}
+{"kind":"textbox","id":"sh/juhg7q9s","slide":1,"name":"text-40","text":"Virtual flight dynamics","textPreview":"Virtual flight dynamics","textChars":23,"textLines":1,"bbox":[1046,684,408,40]}
+{"kind":"textbox","id":"sh/wr6xwbq1","slide":1,"name":"text-41","text":"Integrates achieved lift and drag\ns = [x, h, v_x, v_h]","textPreview":"Integrates achieved lift and drag | s = [x, h, v_x, v_h]","textChars":54,"textLines":2,"bbox":[1046,730,408,65]}
+{"kind":"textbox","id":"sh/3m547yxw","slide":1,"name":"text-46","text":"L, D\n+ wind","textPreview":"L, D | + wind","textChars":11,"textLines":2,"bbox":[1482,626,88,70]}
+{"kind":"textbox","id":"sh/8ra1oze9","slide":1,"name":"text-50","text":"Current virtual flight state s","textPreview":"Current virtual flight state s","textChars":30,"textLines":1,"bbox":[497,696,470,32]}
+{"kind":"textbox","id":"sh/ts32h4vu","slide":1,"name":"text-51","text":"MPC predicts nominal airflow. Gusts act on the wing forces and virtual flight; drone velocity does not command the fan.","textPreview":"MPC predicts nominal airflow. Gusts act on the wing forces and virtual flight; drone velocity does not command the fan.","textChars":119,"textLines":1,"bbox":[50,838,1500,40]}
+{"kind":"slide","id":"sl/hwbqtkby","slide":2,"title":"The two stages of force tracking","textShapes":24}
+{"kind":"textbox","id":"sh/8rmh83y1","slide":2,"name":"text-52","text":"The two stages of force tracking","textPreview":"The two stages of force tracking","textChars":32,"textLines":1,"bbox":[48,35,1495,65]}
+{"kind":"textbox","id":"sh/9072xkry","slide":2,"name":"text-53","text":"An outer force PI sets the pitch reference; the inner LQR drives the motor","textPreview":"An outer force PI sets the pitch reference; the inner LQR drives the motor","textChars":74,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"textbox","id":"sh/b29kza94","slide":2,"name":"text-54","text":"Reference","textPreview":"Reference","textChars":9,"textLines":1,"bbox":[61,370,138,40]}
+{"kind":"textbox","id":"sh/a10jqpsj","slide":2,"name":"text-55","text":"L_ref","textPreview":"L_ref","textChars":5,"textLines":1,"bbox":[61,416,138,60]}
+{"kind":"textbox","id":"sh/w3i1sfa9","slide":2,"name":"text-56","text":"Force PI","textPreview":"Force PI","textChars":8,"textLines":1,"bbox":[406,364,323,40]}
+{"kind":"textbox","id":"sh/r65knqtk","slide":2,"name":"text-57","text":"e = (L_ref − L_meas) / L_scale\nΔθ = Kp e + Ki ∫e dt","textPreview":"e = (L_ref − L_meas) / L_scale | Δθ = Kp e + Ki ∫e dt","textChars":51,"textLines":2,"bbox":[406,410,323,90]}
+{"kind":"textbox","id":"sh/ove9o7yd","slide":2,"name":"text-58","text":"Feedforward polar","textPreview":"Feedforward polar","textChars":17,"textLines":1,"bbox":[406,191,323,40]}
+{"kind":"textbox","id":"sh/9wnqhczy","slide":2,"name":"text-59","text":"θ_ff = inverse polar(L_ref)\nNominal fan duty","textPreview":"θ_ff = inverse polar(L_ref) | Nominal fan duty","textChars":44,"textLines":2,"bbox":[406,237,323,50]}
+{"kind":"textbox","id":"sh/nu58f2hs","slide":2,"name":"text-60","text":"+","textPreview":"+","textChars":1,"textLines":1,"bbox":[835,400,62,43]}
+{"kind":"textbox","id":"sh/xk7qlczu","slide":2,"name":"text-61","text":"Mechanical LQR","textPreview":"Mechanical LQR","textChars":14,"textLines":1,"bbox":[1026,364,248,40]}
+{"kind":"textbox","id":"sh/ahwrqhgj","slide":2,"name":"text-62","text":"u = −K z\nNormalized wing-state error","textPreview":"u = −K z | Normalized wing-state error","textChars":36,"textLines":2,"bbox":[1026,410,248,90]}
+{"kind":"textbox","id":"sh/cnupgny5","slide":2,"name":"text-63","text":"Pulse limits","textPreview":"Pulse limits","textChars":12,"textLines":1,"bbox":[1381,364,158,40]}
+{"kind":"textbox","id":"sh/do3q9szq","slide":2,"name":"text-64","text":"Rounding\nMotor travel limits","textPreview":"Rounding | Motor travel limits","textChars":28,"textLines":2,"bbox":[1381,410,158,90]}
+{"kind":"textbox","id":"sh/9o7ulg3y","slide":2,"name":"text-73","text":"θ_ff","textPreview":"θ_ff","textChars":4,"textLines":1,"bbox":[762,201,99,32]}
+{"kind":"textbox","id":"sh/xcrupg3u","slide":2,"name":"text-76","text":"Δθ","textPreview":"Δθ","textChars":2,"textLines":1,"bbox":[748,384,78,32]}
+{"kind":"textbox","id":"sh/69wbilcj","slide":2,"name":"text-79","text":"θ_ref","textPreview":"θ_ref","textChars":5,"textLines":1,"bbox":[904,384,100,32]}
+{"kind":"textbox","id":"sh/exgvmlcv","slide":2,"name":"text-82","text":"u","textPreview":"u","textChars":1,"textLines":1,"bbox":[1292,384,70,32]}
+{"kind":"textbox","id":"sh/gzydovul","slide":2,"name":"text-83","text":"Wing plant","textPreview":"Wing plant","textChars":10,"textLines":1,"bbox":[1066,679,473,40]}
+{"kind":"textbox","id":"sh/v2lc36dw","slide":2,"name":"text-84","text":"Motor, wing dynamics and airflow\nLift and wing-state measurements","textPreview":"Motor, wing dynamics and airflow | Lift and wing-state measurements","textChars":65,"textLines":2,"bbox":[1066,725,473,62]}
+{"kind":"textbox","id":"sh/et8zmto7","slide":2,"name":"text-87","text":"Applied pulses","textPreview":"Applied pulses","textChars":14,"textLines":1,"bbox":[1235,588,200,32]}
+{"kind":"textbox","id":"sh/5kfipszu","slide":2,"name":"text-92","text":"θ, θ̇, θ_motor estimate","textPreview":"θ, θ̇, θ_motor estimate","textChars":23,"textLines":1,"bbox":[698,579,402,38]}
+{"kind":"textbox","id":"sh/ved0jihs","slide":2,"name":"text-96","text":"L_meas","textPreview":"L_meas","textChars":6,"textLines":1,"bbox":[670,690,180,32]}
+{"kind":"textbox","id":"sh/ad4zadg7","slide":2,"name":"text-97","text":"Trim saturation and anti-windup\nact in the force PI stage.","textPreview":"Trim saturation and anti-windup | act in the force PI stage.","textChars":58,"textLines":2,"bbox":[65,551,385,95]}
+{"kind":"textbox","id":"sh/9svih8zm","slide":2,"name":"text-98","text":"The LQR uses angle, angular rate and motor-angle error relative to θ_ref. Wind enters through the measured force.","textPreview":"The LQR uses angle, angular rate and motor-angle error relative to θ_ref. Wind enters through the measured force.","textChars":113,"textLines":1,"bbox":[50,838,1495,40]}
+{"kind":"slide","id":"sl/ofy9wn61","slide":3,"title":"Models used by the controller and plant","textShapes":20}
+{"kind":"textbox","id":"sh/na10bm58","slide":3,"name":"text-99","text":"Models used by the controller and plant","textPreview":"Models used by the controller and plant","textChars":39,"textLines":1,"bbox":[48,35,1495,65]}
+{"kind":"textbox","id":"sh/cza94vmx","slide":3,"name":"text-100","text":"The prediction uses nominal models; the simulated plant receives the actual wind","textPreview":"The prediction uses nominal models; the simulated plant receives the actual wind","textChars":80,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"textbox","id":"sh/298ryl4v","slide":3,"name":"text-101","text":"Aerodynamic polar","textPreview":"Aerodynamic polar","textChars":17,"textLines":1,"bbox":[76,232,313,40]}
+{"kind":"textbox","id":"sh/3ah8rqlg","slide":3,"name":"text-102","text":"L, D = polar(duty, θ)","textPreview":"L, D = polar(duty, θ)","textChars":21,"textLines":1,"bbox":[76,278,313,85]}
+{"kind":"textbox","id":"sh/pcjqtg36","slide":3,"name":"text-103","text":"MPC + force feedforward","textPreview":"MPC + force feedforward","textChars":23,"textLines":1,"bbox":[576,232,408,40]}
+{"kind":"textbox","id":"sh/m5cra54z","slide":3,"name":"text-104","text":"Nominal lift / drag relation\nInverse polar gives pitch","textPreview":"Nominal lift / drag relation | Inverse polar gives pitch","textChars":54,"textLines":2,"bbox":[576,278,408,85]}
+{"kind":"textbox","id":"sh/n2l4fq98","slide":3,"name":"text-105","text":"Simulated aerodynamics","textPreview":"Simulated aerodynamics","textChars":22,"textLines":1,"bbox":[1136,232,393,40]}
+{"kind":"textbox","id":"sh/m1c3mlsn","slide":3,"name":"text-106","text":"Polar at actual wing angle\nGust changes effective duty","textPreview":"Polar at actual wing angle | Gust changes effective duty","textChars":54,"textLines":2,"bbox":[1136,278,393,85]}
+{"kind":"textbox","id":"sh/tgry9ofu","slide":3,"name":"text-115","text":"Flight dynamics","textPreview":"Flight dynamics","textChars":15,"textLines":1,"bbox":[76,476,313,40]}
+{"kind":"textbox","id":"sh/a9kfadwn","slide":3,"name":"text-116","text":"s = [x, h, v_x, v_h]\nForces, mass and gravity","textPreview":"s = [x, h, v_x, v_h] | Forces, mass and gravity","textChars":45,"textLines":2,"bbox":[76,522,313,85]}
+{"kind":"textbox","id":"sh/l4fi9cza","slide":3,"name":"text-117","text":"MPC prediction","textPreview":"MPC prediction","textChars":14,"textLines":1,"bbox":[576,476,408,40]}
+{"kind":"textbox","id":"sh/k3m1g7yp","slide":3,"name":"text-118","text":"Ideal tracking of L_ref\nZero-wind force direction","textPreview":"Ideal tracking of L_ref | Zero-wind force direction","textChars":49,"textLines":2,"bbox":[576,522,408,85]}
+{"kind":"textbox","id":"sh/y14jehgj","slide":3,"name":"text-119","text":"Virtual drone motion","textPreview":"Virtual drone motion","textChars":20,"textLines":1,"bbox":[1136,476,393,40]}
+{"kind":"textbox","id":"sh/x0vi5czy","slide":3,"name":"text-120","text":"Achieved lift and drag\nActual wind sets direction","textPreview":"Achieved lift and drag | Actual wind sets direction","textChars":49,"textLines":2,"bbox":[1136,522,393,85]}
+{"kind":"textbox","id":"sh/v29cfu18","slide":3,"name":"text-129","text":"Wing + motor model","textPreview":"Wing + motor model","textChars":18,"textLines":1,"bbox":[76,726,313,40]}
+{"kind":"textbox","id":"sh/a10b6p03","slide":3,"name":"text-130","text":"Pitch and motor dynamics","textPreview":"Pitch and motor dynamics","textChars":24,"textLines":1,"bbox":[76,772,313,58]}
+{"kind":"textbox","id":"sh/w3it8zit","slide":3,"name":"text-131","text":"LQR gain design","textPreview":"LQR gain design","textChars":15,"textLines":1,"bbox":[576,726,408,40]}
+{"kind":"textbox","id":"sh/nypcba1c","slide":3,"name":"text-132","text":"Linear wing model sets K","textPreview":"Linear wing model sets K","textChars":24,"textLines":1,"bbox":[576,772,408,58]}
+{"kind":"textbox","id":"sh/90rudkji","slide":3,"name":"text-133","text":"Simulated wing plant","textPreview":"Simulated wing plant","textChars":20,"textLines":1,"bbox":[1136,726,393,40]}
+{"kind":"textbox","id":"sh/8zit4fix","slide":3,"name":"text-134","text":"Motor pulses advance θ, θ̇","textPreview":"Motor pulses advance θ, θ̇","textChars":26,"textLines":1,"bbox":[1136,772,393,58]}

@@ -1,0 +1,9 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+Arrival 3 s: feasible=False, violation=0.0873, final state=[14.91269778  8.1299915   2.77959735 -0.29478168]
+Arrival 4 s: feasible=True, violation=0, final state=[16.82290999  8.69918806  1.34221534 -0.22112257]
+Arrival 5 s: feasible=True, violation=1.83e-08, final state=[ 1.74099785e+01  8.69982382e+00  9.99981655e-04 -6.88089118e-01]
+Saved C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\CODE\SIMULATION\nominal_lift_plan.npz
+C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\CODE\SIMULATION\run_gliding_nominal_lift.py:41: UserWarning: FigureCanvasAgg is non-interactive, and thus cannot be shown
+  plt.show()

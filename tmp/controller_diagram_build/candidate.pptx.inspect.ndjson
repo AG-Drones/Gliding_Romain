@@ -1,0 +1,221 @@
+{"kind":"deck","id":"pr/gaeon0","name":"Deck"}
+{"kind":"layout","layoutId":"f365239b-387b-4dcd-a783-f87897a5c34b","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"10176c1c-d476-49e2-8e11-3b7c2e360151","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/nd6ttk","slide":1,"title":"MPC and force-tracking architecture","textShapes":26}
+{"kind":"textbox","id":"sh/5k321072","slide":1,"name":"text-1","text":"MPC and force-tracking architecture","textPreview":"MPC and force-tracking architecture","textChars":35,"textLines":1,"bbox":[48,35,1495,65]}
+{"kind":"textbox","id":"sh/ihcjql8r","slide":1,"name":"text-2","text":"Current gliding simulation, with the wing plant prepared for replacement by the testbench","textPreview":"Current gliding simulation, with the wing plant prepared for replacement by the testbench","textChars":89,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"shape","id":"sh/jilkzqpc","slide":1,"name":"Course","bbox":[40,280,170,150]}
+{"kind":"textbox","id":"sh/sne1wfqt","slide":1,"name":"text-3","text":"Course","textPreview":"Course","textChars":6,"textLines":1,"bbox":[56,294,138,40]}
+{"kind":"textbox","id":"sh/don2507e","slide":1,"name":"text-4","text":"Target\nObstacles","textPreview":"Target | Obstacles","textChars":16,"textLines":2,"bbox":[56,340,138,80]}
+{"kind":"shape","id":"sh/6lcju58n","slide":1,"name":"Lift MPC","bbox":[270,280,260,150]}
+{"kind":"textbox","id":"sh/rmlk3ap8","slide":1,"name":"text-5","text":"Lift MPC","textPreview":"Lift MPC","textChars":8,"textLines":1,"bbox":[286,294,228,40]}
+{"kind":"textbox","id":"sh/8ra1kbqp","slide":1,"name":"text-6","text":"Flight model + polar\nPredicts L_ref, D_ref","textPreview":"Flight model + polar | Predicts L_ref, D_ref","textChars":42,"textLines":2,"bbox":[286,340,228,80]}
+{"kind":"shape","id":"sh/9sjitg7u","slide":1,"name":"Force PI","bbox":[610,280,240,150]}
+{"kind":"textbox","id":"sh/dcre90ne","slide":1,"name":"text-7","text":"Force PI","textPreview":"Force PI","textChars":8,"textLines":1,"bbox":[626,294,208,40]}
+{"kind":"textbox","id":"sh/cbid0v69","slide":1,"name":"text-8","text":"Inverse polar + PI\nLift-error correction","textPreview":"Inverse polar + PI | Lift-error correction","textChars":40,"textLines":2,"bbox":[626,340,208,80]}
+{"kind":"shape","id":"sh/ra9w7q5o","slide":1,"name":"Inner LQR","bbox":[930,280,230,150]}
+{"kind":"textbox","id":"sh/q9gvylo3","slide":1,"name":"text-9","text":"Inner LQR","textPreview":"Inner LQR","textChars":9,"textLines":1,"bbox":[946,294,198,40]}
+{"kind":"textbox","id":"sh/1gred0nq","slide":1,"name":"text-10","text":"Wing-state feedback\nMotor pulses","textPreview":"Wing-state feedback | Motor pulses","textChars":32,"textLines":2,"bbox":[946,340,198,80]}
+{"kind":"shape","id":"sh/0fid4f65","slide":1,"name":"Wing plant","bbox":[1250,280,300,150]}
+{"kind":"textbox","id":"sh/ze9wba5k","slide":1,"name":"text-11","text":"Wing plant","textPreview":"Wing plant","textChars":10,"textLines":1,"bbox":[1266,294,268,40]}
+{"kind":"textbox","id":"sh/ed0v25oz","slide":1,"name":"text-12","text":"Motor + flexible wing\nAerodynamic forces","textPreview":"Motor + flexible wing | Aerodynamic forces","textChars":40,"textLines":2,"bbox":[1266,340,268,80]}
+{"kind":"shape","id":"sh/94behknm","slide":1,"name":"anchor-13","bbox":[209.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/832d8f61","slide":1,"name":"anchor-14","bbox":[269.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/szup0nyp","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/tk36tsza","slide":1,"name":"anchor-15","bbox":[529.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/6xs7ydgj","slide":1,"name":"anchor-16","bbox":[609.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/7y1orih4","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/gnup4nyl","slide":1,"name":"text-17","text":"L_ref","textPreview":"L_ref","textChars":5,"textLines":1,"bbox":[531,316,78,32]}
+{"kind":"shape","id":"sh/ho3qxsz6","slide":1,"name":"anchor-18","bbox":[849.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/ulc72xgv","slide":1,"name":"anchor-19","bbox":[929.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/fmlovih0","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/wraps3ih","slide":1,"name":"text-20","text":"θ_ref","textPreview":"θ_ref","textChars":5,"textLines":1,"bbox":[851,316,78,32]}
+{"kind":"shape","id":"sh/xsj6l8z2","slide":1,"name":"anchor-21","bbox":[1159.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/zmpsr61k","slide":1,"name":"anchor-22","bbox":[1249.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/elgry10z","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/1o7atgjq","slide":1,"name":"text-23","text":"Pulses","textPreview":"Pulses","textChars":6,"textLines":1,"bbox":[1162,316,85,32]}
+{"kind":"textbox","id":"sh/0ny90bi5","slide":1,"name":"text-24","text":"Two-stage force controller","textPreview":"Two-stage force controller","textChars":26,"textLines":1,"bbox":[628,221,510,35]}
+{"kind":"textbox","id":"sh/ripsnm18","slide":1,"name":"text-25","text":"MPC update: 0.05 s","textPreview":"MPC update: 0.05 s","textChars":18,"textLines":1,"bbox":[270,234,270,35]}
+{"kind":"textbox","id":"sh/qhwru103","slide":1,"name":"text-26","text":"Controller / plant step: 0.005 s","textPreview":"Controller / plant step: 0.005 s","textChars":32,"textLines":1,"bbox":[629,248,522,28]}
+{"kind":"textbox","id":"sh/dk7apwje","slide":1,"name":"text-27","text":"Fixed fan duty + wind gusts","textPreview":"Fixed fan duty + wind gusts","textChars":27,"textLines":1,"bbox":[1230,196,325,35]}
+{"kind":"shape","id":"sh/cjy9writ","slide":1,"name":"anchor-28","bbox":[1399.9,236.9,0.2,0.2]}
+{"kind":"shape","id":"sh/3e5sjm1c","slide":1,"name":"anchor-29","bbox":[1399.9,279.9,0.2,0.2]}
+{"kind":"shape","id":"sh/2dwrqhkr","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/i1gvupgb","slide":1,"name":"anchor-30","bbox":[1339.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/jmpw3axw","slide":1,"name":"anchor-31","bbox":[1339.9,526.9,0.2,0.2]}
+{"kind":"shape","id":"sh/4nydwfyh","slide":1,"name":"anchor-32","bbox":[1044.9,526.9,0.2,0.2]}
+{"kind":"shape","id":"sh/5ore5kf2","slide":1,"name":"anchor-33","bbox":[1044.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/uxgvq5gf","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/vypwzax0","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/wzydsfyl","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/h07e1kfq","slide":1,"name":"text-34","text":"Wing angle and rate","textPreview":"Wing angle and rate","textChars":19,"textLines":1,"bbox":[1058,488,280,32]}
+{"kind":"shape","id":"sh/mtwvm5g3","slide":1,"name":"anchor-35","bbox":[1404.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/7u5cvqxo","slide":1,"name":"anchor-36","bbox":[1404.9,591.9,0.2,0.2]}
+{"kind":"shape","id":"sh/povy18z6","slide":1,"name":"anchor-37","bbox":[729.9,591.9,0.2,0.2]}
+{"kind":"shape","id":"sh/onmhs3yl","slide":1,"name":"anchor-38","bbox":[729.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/3mtgzyhg","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/2lkzqt0v","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/1kbyxoza","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/gj2hojip","slide":1,"name":"text-39","text":"Measured lift L_meas","textPreview":"Measured lift L_meas","textChars":20,"textLines":1,"bbox":[755,551,425,32]}
+{"kind":"shape","id":"sh/fitgveh4","slide":1,"name":"Virtual flight dynamics","bbox":[1030,670,440,135]}
+{"kind":"textbox","id":"sh/ehkfmt0j","slide":1,"name":"text-40","text":"Virtual flight dynamics","textPreview":"Virtual flight dynamics","textChars":23,"textLines":1,"bbox":[1046,684,408,40]}
+{"kind":"textbox","id":"sh/tgbytozy","slide":1,"name":"text-41","text":"Integrates achieved lift and drag\ns = [x, h, v_x, v_h]","textPreview":"Integrates achieved lift and drag | s = [x, h, v_x, v_h]","textChars":54,"textLines":2,"bbox":[1046,730,408,65]}
+{"kind":"shape","id":"sh/svixkjit","slide":1,"name":"anchor-42","bbox":[1549.9,379.9,0.2,0.2]}
+{"kind":"shape","id":"sh/kzmh0jq9","slide":1,"name":"anchor-43","bbox":[1574.9,379.9,0.2,0.2]}
+{"kind":"shape","id":"sh/50vy9o7u","slide":1,"name":"anchor-44","bbox":[1574.9,737.9,0.2,0.2]}
+{"kind":"shape","id":"sh/ix4zy98j","slide":1,"name":"anchor-45","bbox":[1469.9,737.9,0.2,0.2]}
+{"kind":"shape","id":"sh/jydg7ep4","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/wvmhwzqd","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/xwvy547y","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/a94zu987","slide":1,"name":"text-46","text":"L, D\n+ wind","textPreview":"L, D | + wind","textChars":11,"textLines":2,"bbox":[1482,626,88,70]}
+{"kind":"shape","id":"sh/vadg3eps","slide":1,"name":"anchor-47","bbox":[1029.9,737.9,0.2,0.2]}
+{"kind":"shape","id":"sh/gr6h83qh","slide":1,"name":"anchor-48","bbox":[399.9,737.9,0.2,0.2]}
+{"kind":"shape","id":"sh/hszih872","slide":1,"name":"anchor-49","bbox":[399.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/bylsn6dg","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/qxcbu1wv","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/d03apwvm","slide":1,"name":"text-50","text":"Current virtual flight state s","textPreview":"Current virtual flight state s","textChars":30,"textLines":1,"bbox":[497,696,470,32]}
+{"kind":"textbox","id":"sh/czutwre1","slide":1,"name":"text-51","text":"MPC predicts nominal airflow. Gusts act on the wing forces and virtual flight; drone velocity does not command the fan.","textPreview":"MPC predicts nominal airflow. Gusts act on the wing forces and virtual flight; drone velocity does not command the fan.","textChars":119,"textLines":1,"bbox":[50,838,1500,40]}
+{"kind":"notes","id":"nt/nd6ttk","slide":1,"text":"The online signal path follows gliding_mpc_lift_simulation.run_simulation and LQRForceTracker.step. The force loop is PI plus nominal inverse-polar feedforward; only the inner mechanical controller is LQR. D_ref accompanies the polar-compatible MPC plan but is not independently commanded. MPC also receives previous achieved lift for its smoothness term (omitted from the overview). The virtual drone integrates achieved forces, while the solver predicts with zero wind and ideal lift tracking. Mechanical motor angle is estimated from issued pulses. Current LQR launcher timing is 0.05 s for MPC and 0.005 s for plant/force tracking. Simulation forces come from the polar; testbench integration is intended rather than active hardware in this launcher. Sensor and physical force noise should be distinguished.\n\nLocal sources:\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\gliding_mpc_lift_simulation.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\lift_lqr.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\gliding_mpc_lib\\mpc_lift.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\gliding_mpc_lib\\drone_dynamics.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\run_gliding_mpc_lift_lqr.py"}
+{"kind":"slide","id":"sl/uo614g","slide":2,"title":"The two stages of force tracking","textShapes":24}
+{"kind":"textbox","id":"sh/6p8ry143","slide":2,"name":"text-52","text":"The two stages of force tracking","textPreview":"The two stages of force tracking","textChars":32,"textLines":1,"bbox":[48,35,1495,65]}
+{"kind":"textbox","id":"sh/tsja9gne","slide":2,"name":"text-53","text":"An outer force PI sets the pitch reference; the inner LQR drives the motor","textPreview":"An outer force PI sets the pitch reference; the inner LQR drives the motor","textChars":74,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"shape","id":"sh/srq90bm9","slide":2,"name":"Reference","bbox":[45,356,170,130]}
+{"kind":"textbox","id":"sh/fu1sb6lk","slide":2,"name":"text-54","text":"Reference","textPreview":"Reference","textChars":9,"textLines":1,"bbox":[61,370,138,40]}
+{"kind":"textbox","id":"sh/etsr2l4z","slide":2,"name":"text-55","text":"L_ref","textPreview":"L_ref","textChars":5,"textLines":1,"bbox":[61,416,138,60]}
+{"kind":"shape","id":"sh/1gjadg3q","slide":2,"name":"Force PI","bbox":[390,350,355,160]}
+{"kind":"textbox","id":"sh/gfa94bm5","slide":2,"name":"text-56","text":"Force PI","textPreview":"Force PI","textChars":8,"textLines":1,"bbox":[406,364,323,40]}
+{"kind":"textbox","id":"sh/3i1sfqlw","slide":2,"name":"text-57","text":"e = (L_ref − L_meas) / L_scale\nΔθ = Kp e + Ki ∫e dt","textPreview":"e = (L_ref − L_meas) / L_scale | Δθ = Kp e + Ki ∫e dt","textChars":51,"textLines":2,"bbox":[406,410,323,90]}
+{"kind":"shape","id":"sh/2hsr6l4b","slide":2,"name":"Feedforward polar","bbox":[390,177,355,120]}
+{"kind":"textbox","id":"sh/wvits7il","slide":2,"name":"text-58","text":"Feedforward polar","textPreview":"Feedforward polar","textChars":17,"textLines":1,"bbox":[406,191,323,40]}
+{"kind":"textbox","id":"sh/xwbulcz6","slide":2,"name":"text-59","text":"θ_ff = inverse polar(L_ref)\nNominal fan duty","textPreview":"θ_ff = inverse polar(L_ref) | Nominal fan duty","textChars":44,"textLines":2,"bbox":[406,237,323,50]}
+{"kind":"shape","id":"sh/at0bqx0v","slide":2,"name":"sum pitch terms","bbox":[835,394,62,62]}
+{"kind":"textbox","id":"sh/vu9cj2hg","slide":2,"name":"text-60","text":"+","textPreview":"+","textChars":1,"textLines":1,"bbox":[835,400,62,43]}
+{"kind":"shape","id":"sh/kj2dwryx","slide":2,"name":"Mechanical LQR","bbox":[1010,350,280,160]}
+{"kind":"textbox","id":"sh/5kbupwzi","slide":2,"name":"text-61","text":"Mechanical LQR","textPreview":"Mechanical LQR","textChars":14,"textLines":1,"bbox":[1026,364,248,40]}
+{"kind":"textbox","id":"sh/ihkvuhgr","slide":2,"name":"text-62","text":"u = −K z\nNormalized wing-state error","textPreview":"u = −K z | Normalized wing-state error","textChars":36,"textLines":2,"bbox":[1026,410,248,90]}
+{"kind":"shape","id":"sh/jitcnmhc","slide":2,"name":"Pulse limits","bbox":[1365,350,190,160]}
+{"kind":"textbox","id":"sh/sn2d0ryt","slide":2,"name":"text-63","text":"Pulse limits","textPreview":"Pulse limits","textChars":12,"textLines":1,"bbox":[1381,364,158,40]}
+{"kind":"textbox","id":"sh/tovutwze","slide":2,"name":"text-64","text":"Rounding\nMotor travel limits","textPreview":"Rounding | Motor travel limits","textChars":28,"textLines":2,"bbox":[1381,410,158,90]}
+{"kind":"shape","id":"sh/14rudwri","slide":2,"name":"anchor-65","bbox":[214.9,420.9,0.2,0.2]}
+{"kind":"shape","id":"sh/g3itkrqx","slide":2,"name":"anchor-66","bbox":[389.9,420.9,0.2,0.2]}
+{"kind":"shape","id":"sh/f2pcbm9s","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/e1gbih87","slide":2,"name":"anchor-67","bbox":[289.9,420.9,0.2,0.2]}
+{"kind":"shape","id":"sh/p8ruhwru","slide":2,"name":"anchor-68","bbox":[289.9,236.9,0.2,0.2]}
+{"kind":"shape","id":"sh/o7idorq9","slide":2,"name":"anchor-69","bbox":[389.9,236.9,0.2,0.2]}
+{"kind":"shape","id":"sh/369cf69o","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/250bm183","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/5c7u5cra","slide":2,"name":"anchor-70","bbox":[744.9,236.9,0.2,0.2]}
+{"kind":"shape","id":"sh/4bytc7q5","slide":2,"name":"anchor-71","bbox":[865.9,236.9,0.2,0.2]}
+{"kind":"shape","id":"sh/uhcrmdon","slide":2,"name":"anchor-72","bbox":[865.9,393.9,0.2,0.2]}
+{"kind":"shape","id":"sh/vil8fip8","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/wju9on6t","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/hknah87e","slide":2,"name":"text-73","text":"θ_ff","textPreview":"θ_ff","textChars":4,"textLines":1,"bbox":[762,201,99,32]}
+{"kind":"shape","id":"sh/ilwrqdoz","slide":2,"name":"anchor-74","bbox":[744.9,424.9,0.2,0.2]}
+{"kind":"shape","id":"sh/jm5sjipk","slide":2,"name":"anchor-75","bbox":[834.9,424.9,0.2,0.2]}
+{"kind":"shape","id":"sh/47e9sn6p","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/58nals7a","slide":2,"name":"text-76","text":"Δθ","textPreview":"Δθ","textChars":2,"textLines":1,"bbox":[748,384,78,32]}
+{"kind":"shape","id":"sh/ypsret8f","slide":2,"name":"anchor-77","bbox":[896.9,424.9,0.2,0.2]}
+{"kind":"shape","id":"sh/zq187yp0","slide":2,"name":"anchor-78","bbox":[1009.9,424.9,0.2,0.2]}
+{"kind":"shape","id":"sh/fu9gvqds","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/et0fmlw7","slide":2,"name":"text-79","text":"θ_ref","textPreview":"θ_ref","textChars":5,"textLines":1,"bbox":[904,384,100,32]}
+{"kind":"shape","id":"sh/1wbyx0vi","slide":2,"name":"anchor-80","bbox":[1289.9,424.9,0.2,0.2]}
+{"kind":"shape","id":"sh/gv2xoved","slide":2,"name":"anchor-81","bbox":[1364.9,424.9,0.2,0.2]}
+{"kind":"shape","id":"sh/3ytgzqdo","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/2xkfqlw3","slide":2,"name":"text-82","text":"u","textPreview":"u","textChars":1,"textLines":1,"bbox":[1292,384,70,32]}
+{"kind":"shape","id":"sh/p0by10vu","slide":2,"name":"Wing plant","bbox":[1050,665,505,132]}
+{"kind":"textbox","id":"sh/oz2xsve9","slide":2,"name":"text-83","text":"Wing plant","textPreview":"Wing plant","textChars":10,"textLines":1,"bbox":[1066,679,473,40]}
+{"kind":"textbox","id":"sh/b2dg3ad0","slide":2,"name":"text-84","text":"Motor, wing dynamics and airflow\nLift and wing-state measurements","textPreview":"Motor, wing dynamics and airflow | Lift and wing-state measurements","textChars":65,"textLines":2,"bbox":[1066,725,473,62]}
+{"kind":"shape","id":"sh/a1kzu5wf","slide":2,"name":"anchor-85","bbox":[1459.9,509.9,0.2,0.2]}
+{"kind":"shape","id":"sh/8rmxkfad","slide":2,"name":"anchor-86","bbox":[1459.9,664.9,0.2,0.2]}
+{"kind":"shape","id":"sh/9svedkby","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/m54fi5sn","slide":2,"name":"text-87","text":"Applied pulses","textPreview":"Applied pulses","textChars":14,"textLines":1,"bbox":[1235,588,200,32]}
+{"kind":"shape","id":"sh/76dwbats","slide":2,"name":"anchor-88","bbox":[1124.9,664.9,0.2,0.2]}
+{"kind":"shape","id":"sh/k3mxgvah","slide":2,"name":"anchor-89","bbox":[1124.9,554.9,0.2,0.2]}
+{"kind":"shape","id":"sh/l4ve90b2","slide":2,"name":"anchor-90","bbox":[1149.9,554.9,0.2,0.2]}
+{"kind":"shape","id":"sh/y1kfe5sb","slide":2,"name":"anchor-91","bbox":[1149.9,509.9,0.2,0.2]}
+{"kind":"shape","id":"sh/z2dw7qtw","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/cz2xcva5","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/x0be50bq","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/dw3u9c3u","slide":2,"name":"text-92","text":"θ, θ̇, θ_motor estimate","textPreview":"θ, θ̇, θ_motor estimate","textChars":23,"textLines":1,"bbox":[698,579,402,38]}
+{"kind":"shape","id":"sh/svudgrm9","slide":2,"name":"anchor-93","bbox":[1049.9,730.9,0.2,0.2]}
+{"kind":"shape","id":"sh/rulc7mlo","slide":2,"name":"anchor-94","bbox":[549.9,730.9,0.2,0.2]}
+{"kind":"shape","id":"sh/qtcveh43","slide":2,"name":"anchor-95","bbox":[549.9,509.9,0.2,0.2]}
+{"kind":"shape","id":"sh/5s3u5c3i","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/4rudc7mx","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/3q1c32lc","slide":2,"name":"text-96","text":"L_meas","textPreview":"L_meas","textChars":6,"textLines":1,"bbox":[670,690,180,32]}
+{"kind":"textbox","id":"sh/ipsvax47","slide":2,"name":"text-97","text":"Trim saturation and anti-windup\nact in the force PI stage.","textPreview":"Trim saturation and anti-windup | act in the force PI stage.","textChars":58,"textLines":2,"bbox":[65,551,385,95]}
+{"kind":"textbox","id":"sh/ponehw3m","slide":2,"name":"text-98","text":"The LQR uses angle, angular rate and motor-angle error relative to θ_ref. Wind enters through the measured force.","textPreview":"The LQR uses angle, angular rate and motor-angle error relative to θ_ref. Wind enters through the measured force.","textChars":113,"textLines":1,"bbox":[50,838,1495,40]}
+{"kind":"notes","id":"nt/uo614g","slide":2,"text":"The implementation defines normalized_error=(lift_g-reference_g)/LIFT_ERROR_SCALE_G and subtracts Kp*normalized_error and Ki*integral_error from the nominal trim. This slide uses the equivalent convention e=(reference-measurement)/scale and adds PI correction. Feedforward uses aerodynamic_trim at nominal fan duty. commanded_trim is saturated to motor angle limits. Conditional integration provides anti-windup. z=[(theta-theta_ref)/scale0, rate/scale1, (estimated motor angle-theta_ref)/scale2]. The applied command is rounded, pulse-limited, and limited by motor/wing angles. Motor angle estimate integrates issued pulses. Force conversion: MPC interface is newtons; the reused force controller uses gram-force. The feedback and final plant force evaluations use the pre- and post-actuation wing state respectively.\n\nLocal sources:\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\run_gust_rejection.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\lift_lqr.py"}
+{"kind":"slide","id":"sl/z5kjxp","slide":3,"title":"Models used by the controller and plant","textShapes":20}
+{"kind":"textbox","id":"sh/ap8raxcj","slide":3,"name":"text-99","text":"Models used by the controller and plant","textPreview":"Models used by the controller and plant","textChars":39,"textLines":1,"bbox":[48,35,1495,65]}
+{"kind":"textbox","id":"sh/xsza5sva","slide":3,"name":"text-100","text":"The prediction uses nominal models; the simulated plant receives the actual wind","textPreview":"The prediction uses nominal models; the simulated plant receives the actual wind","textChars":80,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"shape","id":"sh/wrq9cnup","slide":3,"name":"Aerodynamic polar","bbox":[60,218,345,155]}
+{"kind":"textbox","id":"sh/n2hszid8","slide":3,"name":"text-101","text":"Aerodynamic polar","textPreview":"Aerodynamic polar","textChars":17,"textLines":1,"bbox":[76,232,313,40]}
+{"kind":"textbox","id":"sh/m1or6dcn","slide":3,"name":"text-102","text":"L, D = polar(duty, θ)","textPreview":"L, D = polar(duty, θ)","textChars":21,"textLines":1,"bbox":[76,278,313,85]}
+{"kind":"shape","id":"sh/9oza1svy","slide":3,"name":"MPC + force feedforward","bbox":[560,218,440,155]}
+{"kind":"textbox","id":"sh/83q98nud","slide":3,"name":"text-103","text":"MPC + force feedforward","textPreview":"MPC + force feedforward","textChars":23,"textLines":1,"bbox":[576,232,408,40]}
+{"kind":"textbox","id":"sh/zyxsvidw","slide":3,"name":"text-104","text":"Nominal lift / drag relation\nInverse polar gives pitch","textPreview":"Nominal lift / drag relation | Inverse polar gives pitch","textChars":54,"textLines":2,"bbox":[576,278,408,85]}
+{"kind":"shape","id":"sh/yxor2dwb","slide":3,"name":"Simulated aerodynamics","bbox":[1120,218,425,155]}
+{"kind":"textbox","id":"sh/gjmd8fil","slide":3,"name":"text-105","text":"Simulated aerodynamics","textPreview":"Simulated aerodynamics","textChars":22,"textLines":1,"bbox":[1136,232,393,40]}
+{"kind":"textbox","id":"sh/hkvuhkz6","slide":3,"name":"text-106","text":"Polar at actual wing angle\nGust changes effective duty","textPreview":"Polar at actual wing angle | Gust changes effective duty","textChars":54,"textLines":2,"bbox":[1136,278,393,85]}
+{"kind":"shape","id":"sh/uh4b650f","slide":3,"name":"anchor-107","bbox":[404.9,270.9,0.2,0.2]}
+{"kind":"shape","id":"sh/fidcfah0","slide":3,"name":"anchor-108","bbox":[559.9,270.9,0.2,0.2]}
+{"kind":"shape","id":"sh/sfmt4fi9","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/tgvudkzu","slide":3,"name":"anchor-109","bbox":[404.9,333.9,0.2,0.2]}
+{"kind":"shape","id":"sh/6d4b250j","slide":3,"name":"anchor-110","bbox":[474.9,333.9,0.2,0.2]}
+{"kind":"shape","id":"sh/7edcbaho","slide":3,"name":"anchor-111","bbox":[474.9,407.9,0.2,0.2]}
+{"kind":"shape","id":"sh/cb6dgzit","slide":3,"name":"anchor-112","bbox":[1089.9,407.9,0.2,0.2]}
+{"kind":"shape","id":"sh/dczup4zy","slide":3,"name":"anchor-113","bbox":[1089.9,295.9,0.2,0.2]}
+{"kind":"shape","id":"sh/1gbmd0n6","slide":3,"name":"anchor-114","bbox":[1119.9,295.9,0.2,0.2]}
+{"kind":"shape","id":"sh/0f2lkvml","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/zetkba50","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/et03i5of","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/dsr290nu","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/crilgv6p","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/rq9k7q54","slide":3,"name":"Flight dynamics","bbox":[60,462,345,155]}
+{"kind":"textbox","id":"sh/qp03eloj","slide":3,"name":"text-115","text":"Flight dynamics","textPreview":"Flight dynamics","textChars":15,"textLines":1,"bbox":[76,476,313,40]}
+{"kind":"textbox","id":"sh/por25gny","slide":3,"name":"text-116","text":"s = [x, h, v_x, v_h]\nForces, mass and gravity","textPreview":"s = [x, h, v_x, v_h] | Forces, mass and gravity","textChars":45,"textLines":2,"bbox":[76,522,313,85]}
+{"kind":"shape","id":"sh/4nilcb6d","slide":3,"name":"MPC prediction","bbox":[560,462,440,155]}
+{"kind":"textbox","id":"sh/utwjmh4b","slide":3,"name":"text-117","text":"MPC prediction","textPreview":"MPC prediction","textChars":14,"textLines":1,"bbox":[576,476,408,40]}
+{"kind":"textbox","id":"sh/fu50fmlw","slide":3,"name":"text-118","text":"Ideal tracking of L_ref\nZero-wind force direction","textPreview":"Ideal tracking of L_ref | Zero-wind force direction","textChars":49,"textLines":2,"bbox":[576,522,408,85]}
+{"kind":"shape","id":"sh/gvy1or2h","slide":3,"name":"Virtual drone motion","bbox":[1120,462,425,155]}
+{"kind":"textbox","id":"sh/hw7ihw3m","slide":3,"name":"text-119","text":"Virtual drone motion","textPreview":"Virtual drone motion","textChars":20,"textLines":1,"bbox":[1136,476,393,40]}
+{"kind":"textbox","id":"sh/6pwzih4z","slide":3,"name":"text-120","text":"Achieved lift and drag\nActual wind sets direction","textPreview":"Achieved lift and drag | Actual wind sets direction","textChars":49,"textLines":2,"bbox":[1136,522,393,85]}
+{"kind":"shape","id":"sh/7q50bmlk","slide":3,"name":"anchor-121","bbox":[404.9,514.9,0.2,0.2]}
+{"kind":"shape","id":"sh/srehkrm5","slide":3,"name":"anchor-122","bbox":[559.9,514.9,0.2,0.2]}
+{"kind":"shape","id":"sh/tsnidc3q","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/i1czex43","slide":3,"name":"anchor-123","bbox":[404.9,578.9,0.2,0.2]}
+{"kind":"shape","id":"sh/j2l072lo","slide":3,"name":"anchor-124","bbox":[474.9,578.9,0.2,0.2]}
+{"kind":"shape","id":"sh/be5wjip4","slide":3,"name":"anchor-125","bbox":[474.9,652.9,0.2,0.2]}
+{"kind":"shape","id":"sh/adwfqdoz","slide":3,"name":"anchor-126","bbox":[1089.9,652.9,0.2,0.2]}
+{"kind":"shape","id":"sh/xg7el87a","slide":3,"name":"anchor-127","bbox":[1089.9,539.9,0.2,0.2]}
+{"kind":"shape","id":"sh/wfexs36p","slide":3,"name":"anchor-128","bbox":[1119.9,539.9,0.2,0.2]}
+{"kind":"shape","id":"sh/nq5wfyp8","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/2pwfmton","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/pcneh87e","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/orexo36t","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/fmlwbypc","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/elcvitor","slide":3,"name":"Wing + motor model","bbox":[60,712,345,128]}
+{"kind":"textbox","id":"sh/4ratczm9","slide":3,"name":"text-129","text":"Wing + motor model","textPreview":"Wing + motor model","textChars":18,"textLines":1,"bbox":[76,726,313,40]}
+{"kind":"textbox","id":"sh/5sjulknu","slide":3,"name":"text-130","text":"Pitch and motor dynamics","textPreview":"Pitch and motor dynamics","textChars":24,"textLines":1,"bbox":[76,772,313,58]}
+{"kind":"shape","id":"sh/ipsbap4j","slide":3,"name":"LQR gain design","bbox":[560,712,440,128]}
+{"kind":"textbox","id":"sh/3q1cju54","slide":3,"name":"text-131","text":"LQR gain design","textPreview":"LQR gain design","textChars":15,"textLines":1,"bbox":[576,726,408,40]}
+{"kind":"textbox","id":"sh/svatgzml","slide":3,"name":"text-132","text":"Linear wing model sets K","textPreview":"Linear wing model sets K","textChars":24,"textLines":1,"bbox":[576,772,408,58]}
+{"kind":"shape","id":"sh/dwjup4n6","slide":3,"name":"Simulated wing plant","bbox":[1120,712,425,128]}
+{"kind":"textbox","id":"sh/qtsbep4f","slide":3,"name":"text-133","text":"Simulated wing plant","textPreview":"Simulated wing plant","textChars":20,"textLines":1,"bbox":[1136,726,393,40]}
+{"kind":"textbox","id":"sh/ru1cnu50","slide":3,"name":"text-134","text":"Motor pulses advance θ, θ̇","textPreview":"Motor pulses advance θ, θ̇","textChars":26,"textLines":1,"bbox":[1136,772,393,58]}
+{"kind":"shape","id":"sh/8zqt4v6h","slide":3,"name":"anchor-135","bbox":[404.9,751.9,0.2,0.2]}
+{"kind":"shape","id":"sh/t0zad0nm","slide":3,"name":"anchor-136","bbox":[559.9,751.9,0.2,0.2]}
+{"kind":"shape","id":"sh/947ilcbe","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/ojy1s7ut","slide":3,"name":"anchor-137","bbox":[404.9,814.9,0.2,0.2]}
+{"kind":"shape","id":"sh/nip0j2t8","slide":3,"name":"anchor-138","bbox":[474.9,814.9,0.2,0.2]}
+{"kind":"shape","id":"sh/2hgzqxcn","slide":3,"name":"anchor-139","bbox":[474.9,869.9,0.2,0.2]}
+{"kind":"shape","id":"sh/x8ripcba","slide":3,"name":"anchor-140","bbox":[1089.9,869.9,0.2,0.2]}
+{"kind":"shape","id":"sh/w7y1w7u5","slide":3,"name":"anchor-141","bbox":[1089.9,775.9,0.2,0.2]}
+{"kind":"shape","id":"sh/b6p0n2tk","slide":3,"name":"anchor-142","bbox":[1119.9,775.9,0.2,0.2]}
+{"kind":"shape","id":"sh/a5gjuxcz","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/lcritwbm","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/kbi10ru1","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/ihcfutsj","slide":3,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/3ilgne94","slide":3,"bbox":[0,0,0,0]}
+{"kind":"notes","id":"nt/z5kjxp","slide":3,"text":"Dashed links denote use of a model, not online measurements or control signals. GlidingLiftMPC uses the nominal polar branch to map virtual lift to drag and equivalent angle. The outer force controller uses inverse nominal lift polar for feedforward. The simulated plant evaluates the aerodynamic polar at the actual wing angle and gust-dependent equivalent fan duty. The same point-mass flight dynamics are evaluated with nominal zero wind inside solve, and with actual wind and achieved forces for the virtual drone. The wing mechanical model is used for offline LQR gain design and to propagate the simulated wing; it is absent from the lift-MPC prediction. In a testbench deployment hardware and measured forces replace the simulated wing and polar plant evaluations. Fan-array calibration maps duty to airflow; actual gust effects remain external to the MPC prediction.\n\nLocal sources:\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\gliding_mpc_lib\\aerodynamics.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\gliding_mpc_lib\\drone_dynamics.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\gliding_mpc_lib\\mpc_lift.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\lift_lqr.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\run_gust_rejection.py"}

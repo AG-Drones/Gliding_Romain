@@ -1,0 +1,91 @@
+{
+  "config": {
+    "repetitions": 5,
+    "duration": 15.0,
+    "dt": 0.005,
+    "control_interval": 0.2,
+    "force_interval": 0.01,
+    "horizon": 1.5,
+    "max_iterations": 20,
+    "noise_lift_gf": 0.2,
+    "noise_angle_deg": 0.01,
+    "seed": 7,
+    "update_twin": false,
+    "fan_tau": 2.6,
+    "fan_dead_time": 0.0,
+    "force_units": "gram-force",
+    "wing_order": [
+      "a0",
+      "a1",
+      "b0",
+      "b1"
+    ]
+  },
+  "runs": [
+    {
+      "outcome": "completed",
+      "tracking_rmse": 10.029421394715774,
+      "polar_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "wing_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "elapsed_seconds": 6.33179189999646
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 9.82138417162473,
+      "polar_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "wing_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "elapsed_seconds": 2.5902888999989955
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 9.895938711886906,
+      "polar_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "wing_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "elapsed_seconds": 2.6386800999898696
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 9.731573874411739,
+      "polar_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "wing_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "elapsed_seconds": 2.776637600007234
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 9.835710612525913,
+      "polar_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "wing_report": {
+        "accepted": false,
+        "reason": "twinning disabled"
+      },
+      "elapsed_seconds": 2.6099637000006624
+    }
+  ]
+}

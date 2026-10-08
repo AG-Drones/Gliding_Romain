@@ -1,0 +1,111 @@
+\begin{thebibliography}{12}
+\expandafter\ifx\csname natexlab\endcsname\relax\def\natexlab#1{#1}\fi
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\href}[2]{#2}
+\providecommand{\path}[1]{#1}
+\providecommand{\DOIprefix}{doi:}
+\providecommand{\ArXivprefix}{arXiv:}
+\providecommand{\URLprefix}{URL: }
+\providecommand{\Pubmedprefix}{pmid:}
+\providecommand{\doi}[1]{\href{http://dx.doi.org/#1}{\path{#1}}}
+\providecommand{\Pubmed}[1]{\href{pmid:#1}{\path{#1}}}
+\providecommand{\bibinfo}[2]{#2}
+\ifx\xfnm\relax \def\xfnm[#1]{\unskip,\space#1}\fi
+%Type = Article
+\bibitem[{Bertsekas(2024)}]{bertsekas2024}
+\bibinfo{author}{Bertsekas, D.P.}, \bibinfo{year}{2024}.
+\newblock \bibinfo{title}{Model predictive control and reinforcement learning:
+  A unified framework based on dynamic programming}.
+\newblock \bibinfo{journal}{IFAC-PapersOnLine} \bibinfo{volume}{58},
+  \bibinfo{pages}{363--383}.
+%Type = Book
+\bibitem[{Durham et~al.(2017)Durham, Bordignon and Beck}]{durham2017}
+\bibinfo{author}{Durham, W.}, \bibinfo{author}{Bordignon, K.A.},
+  \bibinfo{author}{Beck, R.}, \bibinfo{year}{2017}.
+\newblock \bibinfo{title}{Aircraft control allocation}.
+\newblock \bibinfo{publisher}{John Wiley \& Sons}.
+%Type = Inproceedings
+\bibitem[{Henderson and Papanikolopoulos(2019)}]{henderson2019}
+\bibinfo{author}{Henderson, T.}, \bibinfo{author}{Papanikolopoulos, N.},
+  \bibinfo{year}{2019}.
+\newblock \bibinfo{title}{Power-minimizing control of a variable-pitch
+  propulsion system for versatile unmanned aerial vehicles}, in:
+  \bibinfo{booktitle}{2019 International Conference on Robotics and Automation
+  (ICRA)}, \bibinfo{organization}{IEEE}. pp. \bibinfo{pages}{4148--4153}.
+%Type = Article
+\bibitem[{Jiang et~al.(2023)Jiang, Zhou and Ho}]{jiang2023}
+\bibinfo{author}{Jiang, H.}, \bibinfo{author}{Zhou, Y.}, \bibinfo{author}{Ho,
+  H.W.}, \bibinfo{year}{2023}.
+\newblock \bibinfo{title}{A review of variable-pitch propellers and their
+  control strategies in aerospace systems}.
+\newblock \bibinfo{journal}{arXiv preprint arXiv:2309.16075} .
+%Type = Article
+\bibitem[{Lee et~al.(2011)Lee, Byun, Kim and Kang}]{lee2011}
+\bibinfo{author}{Lee, B.E.}, \bibinfo{author}{Byun, Y.S.},
+  \bibinfo{author}{Kim, J.}, \bibinfo{author}{Kang, B.S.},
+  \bibinfo{year}{2011}.
+\newblock \bibinfo{title}{Experimental hover performance evaluation on a
+  small-scale rotor using a rotor test stand}.
+\newblock \bibinfo{journal}{Journal of mechanical science and technology}
+  \bibinfo{volume}{25}, \bibinfo{pages}{1449--1456}.
+%Type = Inproceedings
+\bibitem[{Mordatch and Todorov(2014)}]{mordatch2014}
+\bibinfo{author}{Mordatch, I.}, \bibinfo{author}{Todorov, E.},
+  \bibinfo{year}{2014}.
+\newblock \bibinfo{title}{Combining the benefits of function approximation and
+  trajectory optimization.}, in: \bibinfo{booktitle}{Robotics: Science and
+  Systems}, p.~\bibinfo{pages}{23}.
+%Type = Misc
+\bibitem[{{OMC Corporation Limited}(2026)}]{stepperonline}
+\bibinfo{author}{{OMC Corporation Limited}}, \bibinfo{year}{2026}.
+\newblock \bibinfo{title}{Stepperonline}.
+\newblock \URLprefix \url{https://www.omc-stepperonline.com/fr}.
+%Type = Article
+\bibitem[{Pods{\k{e}}dkowski et~al.(2020)Pods{\k{e}}dkowski, Konopi{\'n}ski,
+  Obidowski and Koter}]{podskedkowski2020}
+\bibinfo{author}{Pods{\k{e}}dkowski, M.}, \bibinfo{author}{Konopi{\'n}ski, R.},
+  \bibinfo{author}{Obidowski, D.}, \bibinfo{author}{Koter, K.},
+  \bibinfo{year}{2020}.
+\newblock \bibinfo{title}{Variable pitch propeller for uav-experimental tests}.
+\newblock \bibinfo{journal}{Energies} \bibinfo{volume}{13},
+  \bibinfo{pages}{5264}.
+%Type = Article
+\bibitem[{Reiter et~al.(2026)Reiter, Hoffmann, Reinhardt, Messerer,
+  Baumg{\"a}rtner, Sawant, Boedecker, Diehl and Gros}]{reiter2026}
+\bibinfo{author}{Reiter, R.}, \bibinfo{author}{Hoffmann, J.},
+  \bibinfo{author}{Reinhardt, D.}, \bibinfo{author}{Messerer, F.},
+  \bibinfo{author}{Baumg{\"a}rtner, K.}, \bibinfo{author}{Sawant, S.},
+  \bibinfo{author}{Boedecker, J.}, \bibinfo{author}{Diehl, M.},
+  \bibinfo{author}{Gros, S.}, \bibinfo{year}{2026}.
+\newblock \bibinfo{title}{Synthesis of model predictive control and
+  reinforcement learning: Survey and classification}.
+\newblock \bibinfo{journal}{Annual Reviews in Control} \bibinfo{volume}{61},
+  \bibinfo{pages}{101045}.
+%Type = Misc
+\bibitem[{{SANYO DENKI CO., LTD.}(2026)}]{sanyodenki_products}
+\bibinfo{author}{{SANYO DENKI CO., LTD.}}, \bibinfo{year}{2026}.
+\newblock \bibinfo{title}{Sanyo denki product site}.
+\newblock \URLprefix \url{https://products.sanyodenki.com/en/}.
+%Type = Inproceedings
+\bibitem[{Schulz et~al.(2024)Schulz, Hoffmann, Zhang and
+  Boedecker}]{schulz2024}
+\bibinfo{author}{Schulz, F.}, \bibinfo{author}{Hoffmann, J.},
+  \bibinfo{author}{Zhang, Y.}, \bibinfo{author}{Boedecker, J.},
+  \bibinfo{year}{2024}.
+\newblock \bibinfo{title}{Learning when to trust the expert for guided
+  exploration in rl}, in: \bibinfo{booktitle}{ICML 2024 Workshop: Foundations
+  of Reinforcement Learning and Control--Connections and Perspectives}.
+%Type = Inproceedings
+\bibitem[{Stevenson et~al.(2020)Stevenson, Chandra, Christon, Wiryanto,
+  Virginio and Adiprawita}]{stevenson2020}
+\bibinfo{author}{Stevenson, R.}, \bibinfo{author}{Chandra, C.},
+  \bibinfo{author}{Christon, J.}, \bibinfo{author}{Wiryanto, W.},
+  \bibinfo{author}{Virginio, R.}, \bibinfo{author}{Adiprawita, W.},
+  \bibinfo{year}{2020}.
+\newblock \bibinfo{title}{Energy consumption comparison of static pitch
+  propeller and variable pitch propeller using maximum thrust equation approach
+  in small scale electric unmanned aerial vehicle}, in: \bibinfo{booktitle}{AIP
+  Conference Proceedings}, \bibinfo{organization}{AIP Publishing LLC}. p.
+  \bibinfo{pages}{020001}.
+
+\end{thebibliography}

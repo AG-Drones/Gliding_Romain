@@ -1,0 +1,177 @@
+{"kind":"deck","id":"pr/ynorr1","name":"Deck"}
+{"kind":"layout","layoutId":"11ead510-e393-48d0-a761-f4587a811b81","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"740a84a6-f6d3-4d05-a26c-096f9f928e8d","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/384ed9","slide":1,"title":"Follow-lift MPC and digital twinning","textShapes":33}
+{"kind":"textbox","id":"sh/fyp4nux8","slide":1,"name":"text-1","text":"Follow-lift MPC and digital twinning","textPreview":"Follow-lift MPC and digital twinning","textChars":36,"textLines":1,"bbox":[48,35,1500,65]}
+{"kind":"textbox","id":"sh/gzylwzyt","slide":1,"name":"text-2","text":"MPC uses a fixed twin during each experiment. Recorded data updates the twin for the next experiment.","textPreview":"MPC uses a fixed twin during each experiment. Recorded data updates the twin for the next experiment.","textChars":101,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"textbox","id":"sh/1k7mp4fe","slide":1,"name":"text-3","text":"During experiment r","textPreview":"During experiment r","textChars":19,"textLines":1,"bbox":[50,211,470,40]}
+{"kind":"textbox","id":"sh/2lg3y9gz","slide":1,"name":"text-4","text":"Control update: 0.2 s     Prediction horizon: 1.5 s","textPreview":"Control update: 0.2 s     Prediction horizon: 1.5 s","textChars":51,"textLines":1,"bbox":[705,211,840,40]}
+{"kind":"shape","id":"sh/3mp4rexk","slide":1,"name":"Reference","bbox":[40,280,180,150]}
+{"kind":"textbox","id":"sh/onyl0jy5","slide":1,"name":"text-5","text":"Reference","textPreview":"Reference","textChars":9,"textLines":1,"bbox":[54,292,152,42]}
+{"kind":"textbox","id":"sh/po7mtofq","slide":1,"name":"text-6","text":"L_ref(t)","textPreview":"L_ref(t)","textChars":8,"textLines":1,"bbox":[56,340,148,78]}
+{"kind":"shape","id":"sh/ipc3m5gv","slide":1,"name":"Follow-lift MPC","bbox":[330,280,330,150]}
+{"kind":"textbox","id":"sh/jq5kfaxg","slide":1,"name":"text-7","text":"Follow-lift MPC","textPreview":"Follow-lift MPC","textChars":15,"textLines":1,"bbox":[344,292,302,42]}
+{"kind":"textbox","id":"sh/v6tgb690","slide":1,"name":"text-8","text":"Twin rollout + optimizer\nApply the first action","textPreview":"Twin rollout + optimizer | Apply the first action","textChars":47,"textLines":2,"bbox":[346,340,298,78]}
+{"kind":"shape","id":"sh/u5kz21sv","slide":1,"name":"Fixed simulated plant","bbox":[830,280,390,150]}
+{"kind":"textbox","id":"sh/h8vydwr6","slide":1,"name":"text-9","text":"Fixed simulated plant","textPreview":"Fixed simulated plant","textChars":21,"textLines":1,"bbox":[844,292,362,42]}
+{"kind":"textbox","id":"sh/w7mh4ral","slide":1,"name":"text-10","text":"Pulse executor + wing\nFan lag + calibrated lift table","textPreview":"Pulse executor + wing | Fan lag + calibrated lift table","textChars":53,"textLines":2,"bbox":[846,340,358,78]}
+{"kind":"shape","id":"sh/72tg7m94","slide":1,"name":"Sensors","bbox":[1330,280,230,150]}
+{"kind":"textbox","id":"sh/m1kzyhsj","slide":1,"name":"text-11","text":"Sensors","textPreview":"Sensors","textChars":7,"textLines":1,"bbox":[1344,292,202,42]}
+{"kind":"textbox","id":"sh/94by9wra","slide":1,"name":"text-12","text":"Encoder θₘ\nLoad cell Lₘ","textPreview":"Encoder θₘ | Load cell Lₘ","textChars":23,"textLines":2,"bbox":[1346,340,198,78]}
+{"kind":"shape","id":"sh/832h0rap","slide":1,"name":"anchor-13","bbox":[219.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/zy9g32t8","slide":1,"name":"anchor-14","bbox":[329.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/yd0fuhsn","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/290zmxcf","slide":1,"name":"text-15","text":"L_ref","textPreview":"L_ref","textChars":5,"textLines":1,"bbox":[224,310,102,32]}
+{"kind":"shape","id":"sh/na90f2d0","slide":1,"name":"anchor-16","bbox":[659.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/obiho7ul","slide":1,"name":"anchor-17","bbox":[829.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/pcrihcvq","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/ax0zqhcb","slide":1,"name":"text-18","text":"Steps n*\nDuty U*","textPreview":"Steps n* | Duty U*","textChars":16,"textLines":2,"bbox":[666,292,158,55]}
+{"kind":"shape","id":"sh/by90jmdw","slide":1,"name":"anchor-19","bbox":[1219.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/czihsruh","slide":1,"name":"anchor-20","bbox":[1329.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/x0bilwv2","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/y1kzuhcn","slide":1,"name":"text-21","text":"θ, L","textPreview":"θ, L","textChars":4,"textLines":1,"bbox":[1221,309,108,32]}
+{"kind":"shape","id":"sh/z2t0nmd8","slide":1,"name":"State reconstruction","bbox":[815,505,400,130]}
+{"kind":"textbox","id":"sh/9wv2dgfa","slide":1,"name":"text-22","text":"State reconstruction","textPreview":"State reconstruction","textChars":20,"textLines":1,"bbox":[829,517,372,42]}
+{"kind":"textbox","id":"sh/8vmlkvep","slide":1,"name":"text-23","text":"θₘ, estimated rate, motor angle\nKnown fan model gives U_eff","textPreview":"θₘ, estimated rate, motor angle | Known fan model gives U_eff","textChars":59,"textLines":2,"bbox":[831,565,368,58]}
+{"kind":"shape","id":"sh/7udkbqx4","slide":1,"name":"anchor-24","bbox":[1389.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/mt4jilwj","slide":1,"name":"anchor-25","bbox":[1389.9,569.9,0.2,0.2]}
+{"kind":"shape","id":"sh/h0f2h0f6","slide":1,"name":"anchor-26","bbox":[1214.9,569.9,0.2,0.2]}
+{"kind":"shape","id":"sh/wzmlovel","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/vydkfqxg","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/ux43mlwv","slide":1,"name":"text-27","text":"θₘ","textPreview":"θₘ","textChars":2,"textLines":1,"bbox":[1270,531,95,32]}
+{"kind":"shape","id":"sh/5of2lkfi","slide":1,"name":"anchor-28","bbox":[814.9,569.9,0.2,0.2]}
+{"kind":"shape","id":"sh/4n6lsfex","slide":1,"name":"anchor-29","bbox":[574.9,569.9,0.2,0.2]}
+{"kind":"shape","id":"sh/0vax032h","slide":1,"name":"anchor-30","bbox":[574.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/1w3e9832","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/etsvytkb","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/zu1w7ylw","slide":1,"name":"text-31","text":"Estimated state","textPreview":"Estimated state","textChars":15,"textLines":1,"bbox":[589,530,218,32]}
+{"kind":"shape","id":"sh/cradw325","slide":1,"name":"anchor-32","bbox":[749.9,354.9,0.2,0.2]}
+{"kind":"shape","id":"sh/dsje5o3q","slide":1,"name":"anchor-33","bbox":[749.9,476.9,0.2,0.2]}
+{"kind":"shape","id":"sh/q5svutkf","slide":1,"name":"anchor-34","bbox":[1014.9,476.9,0.2,0.2]}
+{"kind":"shape","id":"sh/r61w3ylk","slide":1,"name":"anchor-35","bbox":[1014.9,504.9,0.2,0.2]}
+{"kind":"shape","id":"sh/wnex8n2p","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/xonehs3u","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/7ip07m5c","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/6hgzyh4r","slide":1,"name":"text-36","text":"Commands","textPreview":"Commands","textChars":8,"textLines":1,"bbox":[811,438,225,32]}
+{"kind":"shape","id":"sh/tk7i9wn2","slide":1,"name":"Digital twin","bbox":[330,700,330,130]}
+{"kind":"textbox","id":"sh/8jyh0rmx","slide":1,"name":"text-37","text":"Digital twin","textPreview":"Digital twin","textChars":12,"textLines":1,"bbox":[344,712,302,42]}
+{"kind":"textbox","id":"sh/vmp0b658","slide":1,"name":"text-38","text":"cᵣ, pᵣ fixed during run r","textPreview":"cᵣ, pᵣ fixed during run r","textChars":25,"textLines":1,"bbox":[346,760,298,58]}
+{"kind":"shape","id":"sh/ulgz214n","slide":1,"name":"Fit + validate","bbox":[780,700,330,130]}
+{"kind":"textbox","id":"sh/horidwne","slide":1,"name":"text-39","text":"Fit + validate","textPreview":"Fit + validate","textChars":14,"textLines":1,"bbox":[794,712,302,42]}
+{"kind":"textbox","id":"sh/gnih4bmt","slide":1,"name":"text-40","text":"After each completed run","textPreview":"After each completed run","textChars":24,"textLines":1,"bbox":[796,760,298,58]}
+{"kind":"shape","id":"sh/bq5gz254","slide":1,"name":"Experiment log","bbox":[1230,700,330,130]}
+{"kind":"textbox","id":"sh/apwzqx4j","slide":1,"name":"text-41","text":"Experiment log","textPreview":"Experiment log","textChars":14,"textLines":1,"bbox":[1244,712,302,42]}
+{"kind":"textbox","id":"sh/elk3e5o7","slide":1,"name":"text-42","text":"θₘ, Lₘ, commands, time","textPreview":"θₘ, Lₘ, commands, time","textChars":22,"textLines":1,"bbox":[1246,760,298,58]}
+{"kind":"shape","id":"sh/zmdk7aps","slide":1,"name":"anchor-43","bbox":[1509.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/07mlgf6x","slide":1,"name":"anchor-44","bbox":[1509.9,699.9,0.2,0.2]}
+{"kind":"shape","id":"sh/18v29k7i","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/qhkja5ov","slide":1,"name":"text-45","text":"θₘ: 200 Hz\nLₘ: 100 Hz","textPreview":"θₘ: 200 Hz | Lₘ: 100 Hz","textChars":21,"textLines":2,"bbox":[1399,598,104,60]}
+{"kind":"shape","id":"sh/ritk3apg","slide":1,"name":"anchor-46","bbox":[1014.9,634.9,0.2,0.2]}
+{"kind":"shape","id":"sh/sj21cv61","slide":1,"name":"anchor-47","bbox":[1014.9,663.9,0.2,0.2]}
+{"kind":"shape","id":"sh/dkb2507m","slide":1,"name":"anchor-48","bbox":[1349.9,663.9,0.2,0.2]}
+{"kind":"shape","id":"sh/id0j6loz","slide":1,"name":"anchor-49","bbox":[1349.9,699.9,0.2,0.2]}
+{"kind":"shape","id":"sh/3etkzqpk","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/l8z65o72","slide":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/k7q5cjqh","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/j6h43e9w","slide":1,"name":"text-50","text":"Command / fan history","textPreview":"Command / fan history","textChars":21,"textLines":1,"bbox":[1080,628,310,32]}
+{"kind":"shape","id":"sh/y58nat8b","slide":1,"name":"anchor-51","bbox":[1229.9,764.9,0.2,0.2]}
+{"kind":"shape","id":"sh/x4fm1orq","slide":1,"name":"anchor-52","bbox":[1109.9,764.9,0.2,0.2]}
+{"kind":"shape","id":"sh/w3658jq5","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/b2x4ze90","slide":1,"name":"text-53","text":"Run data","textPreview":"Run data","textChars":8,"textLines":1,"bbox":[1113,725,112,32]}
+{"kind":"shape","id":"sh/a1on698f","slide":1,"name":"anchor-54","bbox":[779.9,764.9,0.2,0.2]}
+{"kind":"shape","id":"sh/9gfmx4ru","slide":1,"name":"anchor-55","bbox":[659.9,764.9,0.2,0.2]}
+{"kind":"shape","id":"sh/of654zq9","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/0fy9gf2h","slide":1,"name":"text-56","text":"cᵣ₊₁, pᵣ₊₁","textPreview":"cᵣ₊₁, pᵣ₊₁","textChars":10,"textLines":1,"bbox":[663,725,114,32]}
+{"kind":"shape","id":"sh/1grapkj2","slide":1,"name":"anchor-57","bbox":[419.9,699.9,0.2,0.2]}
+{"kind":"shape","id":"sh/edgre5kb","slide":1,"name":"anchor-58","bbox":[419.9,429.9,0.2,0.2]}
+{"kind":"shape","id":"sh/zepsna1w","slide":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/ojitkz2t","slide":1,"name":"text-59","text":"Model for\nnext run","textPreview":"Model for | next run","textChars":18,"textLines":2,"bbox":[264,580,145,65]}
+{"kind":"textbox","id":"sh/9kratkjy","slide":1,"name":"text-60","text":"After run r","textPreview":"After run r","textChars":11,"textLines":1,"bbox":[50,707,240,72]}
+{"kind":"textbox","id":"sh/mh0ripkn","slide":1,"name":"text-61","text":"Measured lift updates the polar after the run. Encoder feedback and known commands initialize each MPC prediction.","textPreview":"Measured lift updates the polar after the run. Encoder feedback and known commands initialize each MPC prediction.","textChars":114,"textLines":1,"bbox":[50,846,1495,36]}
+{"kind":"notes","id":"nt/384ed9","slide":1,"text":"The diagram represents the follow-lift simulation, without the separate gliding MPC/force-PI/inner-LQR architecture. MPC directly optimizes motor step counts and fan duty every 0.2 s over a 1.5 s horizon. The pulse executor rounds the selected count, clips it to [-20,20], and applies at most one 0.225-degree pulse per 5 ms plant step. Fan command is bounded to 30–50%. The plant is fixed: original calibrated bilinear lift table, original wing coefficients, and known fan lag. Both encoder and force signals have additive noise. Encoder samples are logged at 200 Hz; the polar identification tuples (angle, force, estimated effective duty) are selected at 100 Hz. State reconstruction uses measured angle, a linear regression over five recent encoder samples for angular rate, integrated executed pulses for motor angle, and the known fan model for effective duty. Measured lift is not a direct MPC input. Parameters are frozen for each episode and updated only after completed episodes. The lower arrows indicate parameter handoff, with independent acceptance of wing and polar changes. Default duration is 15 s. The repetition count and noise level are configurable and omitted.\n\nLocal sources (reviewed 2026-10-01):\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\run_followLiftRef_mpc_multiactions.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\EXPERIMENT\\followLift\\MPC\\experiment_twin.py"}
+{"kind":"slide","id":"sl/d8ue9p","slide":2,"title":"After-run identification and update","textShapes":17}
+{"kind":"textbox","id":"sh/zepg72lw","slide":2,"name":"text-62","text":"After-run identification and update","textPreview":"After-run identification and update","textChars":35,"textLines":1,"bbox":[48,35,1500,65]}
+{"kind":"textbox","id":"sh/0fyx07mh","slide":2,"name":"text-63","text":"Each fit uses the previous twin as a prior and validates its proposed update on later samples.","textPreview":"Each fit uses the previous twin as a prior and validates its proposed update on later samples.","textChars":94,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"shape","id":"sh/lg7y9c32","slide":2,"name":"Completed run r","bbox":[45,350,280,220]}
+{"kind":"textbox","id":"sh/q9wfux4f","slide":2,"name":"text-64","text":"Completed run r","textPreview":"Completed run r","textChars":15,"textLines":1,"bbox":[59,362,252,42]}
+{"kind":"textbox","id":"sh/ra5g3250","slide":2,"name":"text-65","text":"Encoder and lift samples\nExecuted motor history\nEstimated effective duty","textPreview":"Encoder and lift samples | Executed motor history | Estimated effective duty","textChars":72,"textLines":3,"bbox":[61,410,248,148]}
+{"kind":"textbox","id":"sh/cbexw7ml","slide":2,"name":"text-66","text":"First 75% of samples: fit","textPreview":"First 75% of samples: fit","textChars":25,"textLines":1,"bbox":[480,190,620,40]}
+{"kind":"shape","id":"sh/dcny5snq","slide":2,"name":"Lift polar fit","bbox":[480,245,630,165]}
+{"kind":"textbox","id":"sh/2lcfqd43","slide":2,"name":"text-67","text":"Lift polar fit","textPreview":"Lift polar fit","textChars":14,"textLines":1,"bbox":[494,257,602,42]}
+{"kind":"textbox","id":"sh/3m5wzi5o","slide":2,"name":"text-68","text":"c* = arg min [‖Φc − Lₘ‖²/N + 0.01‖c − cᵣ‖²]\nInputs: θₘ, U_eff estimate, Lₘ","textPreview":"c* = arg min [‖Φc − Lₘ‖²/N + 0.01‖c − cᵣ‖²] | Inputs: θₘ, U_eff estimate, Lₘ","textChars":74,"textLines":2,"bbox":[496,305,598,93]}
+{"kind":"shape","id":"sh/rehgfut4","slide":2,"name":"Wing dynamics fit","bbox":[480,470,630,165]}
+{"kind":"textbox","id":"sh/qd8fmpcj","slide":2,"name":"text-69","text":"Wing dynamics fit","textPreview":"Wing dynamics fit","textChars":17,"textLines":1,"bbox":[494,482,602,42]}
+{"kind":"textbox","id":"sh/d0jyh4ba","slide":2,"name":"text-70","text":"p*, v₀* = arg min [angle replay error + prior penalty]\np = [a₀, a₁, b₀, b₁],  input: executed m(t)","textPreview":"p*, v₀* = arg min [angle replay error + prior penalty] | p = [a₀, a₁, b₀, b₁],  input: executed m(t)","textChars":98,"textLines":2,"bbox":[496,530,598,93]}
+{"kind":"shape","id":"sh/szahozup","slide":2,"name":"anchor-71","bbox":[324.9,417.9,0.2,0.2]}
+{"kind":"shape","id":"sh/z21gjet0","slide":2,"name":"anchor-72","bbox":[399.9,417.9,0.2,0.2]}
+{"kind":"shape","id":"sh/e1szq9cf","slide":2,"name":"anchor-73","bbox":[399.9,326.9,0.2,0.2]}
+{"kind":"shape","id":"sh/14jyl4b6","slide":2,"name":"anchor-74","bbox":[479.9,326.9,0.2,0.2]}
+{"kind":"shape","id":"sh/03ahszul","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/v6xg7adw","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/u5ofe5cb","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/y1wjmdwz","slide":2,"name":"anchor-75","bbox":[324.9,504.9,0.2,0.2]}
+{"kind":"shape","id":"sh/j25kvidk","slide":2,"name":"anchor-76","bbox":[399.9,504.9,0.2,0.2]}
+{"kind":"shape","id":"sh/k3e1one5","slide":2,"name":"anchor-77","bbox":[399.9,551.9,0.2,0.2]}
+{"kind":"shape","id":"sh/l4n2xsva","slide":2,"name":"anchor-78","bbox":[479.9,551.9,0.2,0.2]}
+{"kind":"shape","id":"sh/axcjidwn","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/by50ryd8","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/wze1k3et","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/x0nit8ve","slide":2,"name":"Blend + validate","bbox":[1210,295,350,325]}
+{"kind":"textbox","id":"sh/mtcjetwr","slide":2,"name":"text-79","text":"Blend + validate","textPreview":"Blend + validate","textChars":16,"textLines":1,"bbox":[1224,307,322,42]}
+{"kind":"textbox","id":"sh/nul0nydc","slide":2,"name":"text-80","text":"q⁺ = qᵣ + β(q* − qᵣ)\nβₚ = 0.25,  βc ≤ 0.25\n\nLast 25%: RMSE improves >1%\nExcitation and stability checks","textPreview":"q⁺ = qᵣ + β(q* − qᵣ) | βₚ = 0.25,  βc ≤ 0.25 |  | Last 25%: RMSE improves >1% | Excitation and stability checks","textChars":103,"textLines":5,"bbox":[1226,355,318,253]}
+{"kind":"shape","id":"sh/5ormtwfu","slide":2,"name":"anchor-81","bbox":[1109.9,326.9,0.2,0.2]}
+{"kind":"shape","id":"sh/4nilkry9","slide":2,"name":"anchor-82","bbox":[1159.9,326.9,0.2,0.2]}
+{"kind":"shape","id":"sh/3m94rmxo","slide":2,"name":"anchor-83","bbox":[1159.9,364.9,0.2,0.2]}
+{"kind":"shape","id":"sh/il03i1g3","slide":2,"name":"anchor-84","bbox":[1209.9,364.9,0.2,0.2]}
+{"kind":"shape","id":"sh/hkrmpwfi","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/gjilgryd","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/vy94nmxs","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/uxg3ehg7","slide":2,"name":"text-85","text":"c*","textPreview":"c*","textChars":2,"textLines":1,"bbox":[1111,284,98,32]}
+{"kind":"shape","id":"sh/tw7mlcfm","slide":2,"name":"anchor-86","bbox":[1109.9,551.9,0.2,0.2]}
+{"kind":"shape","id":"sh/8vylc7y1","slide":2,"name":"anchor-87","bbox":[1159.9,551.9,0.2,0.2]}
+{"kind":"shape","id":"sh/8zqdsbyd","slide":2,"name":"anchor-88","bbox":[1159.9,549.9,0.2,0.2]}
+{"kind":"shape","id":"sh/90zulgfi","slide":2,"name":"anchor-89","bbox":[1209.9,549.9,0.2,0.2]}
+{"kind":"shape","id":"sh/mx8vqlg7","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/7yhcj6xs","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/wnadwvy9","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/hojup0fu","slide":2,"name":"text-90","text":"p*","textPreview":"p*","textChars":2,"textLines":1,"bbox":[1111,506,98,32]}
+{"kind":"textbox","id":"sh/u1svulg3","slide":2,"name":"text-91","text":"Accept c and p\nindependently","textPreview":"Accept c and p | independently","textChars":28,"textLines":2,"bbox":[1200,643,320,65]}
+{"kind":"shape","id":"sh/v21cnqxo","slide":2,"name":"Next experiment r + 1","bbox":[480,726,630,108]}
+{"kind":"textbox","id":"sh/cr6tkry5","slide":2,"name":"text-92","text":"Next experiment r + 1","textPreview":"Next experiment r + 1","textChars":21,"textLines":1,"bbox":[494,738,602,42]}
+{"kind":"textbox","id":"sh/xsfudwfa","slide":2,"name":"text-93","text":"Accepted update, otherwise keep the previous coefficients","textPreview":"Accepted update, otherwise keep the previous coefficients","textChars":57,"textLines":1,"bbox":[496,786,598,36]}
+{"kind":"shape","id":"sh/fm5gjuh8","slide":2,"name":"anchor-94","bbox":[1384.9,619.9,0.2,0.2]}
+{"kind":"shape","id":"sh/elwfq90n","slide":2,"name":"anchor-95","bbox":[1384.9,633.9,0.2,0.2]}
+{"kind":"shape","id":"sh/1onyl4zy","slide":2,"name":"anchor-96","bbox":[1539.9,633.9,0.2,0.2]}
+{"kind":"shape","id":"sh/0nexszid","slide":2,"name":"anchor-97","bbox":[1539.9,779.9,0.2,0.2]}
+{"kind":"shape","id":"sh/rilgfuhw","slide":2,"name":"anchor-98","bbox":[1109.9,779.9,0.2,0.2]}
+{"kind":"shape","id":"sh/6hcfmp0b","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/tknyh4z2","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/sjuxozih","slide":2,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/julwbah0","slide":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/itcfip0f","slide":2,"name":"text-99","text":"Wing fitting replays the 5 ms simulator dynamics against encoder angles. It does not differentiate noisy measurements.","textPreview":"Wing fitting replays the 5 ms simulator dynamics against encoder angles. It does not differentiate noisy measurements.","textChars":118,"textLines":1,"bbox":[50,850,1500,34]}
+{"kind":"notes","id":"nt/d8ue9p","slide":2,"text":"The chronological 75/25 split is applied separately to each identification dataset after domain/validity handling. Polar basis Phi=[1,x,x^2,z,xz,z^2], x=theta/15 degrees, z=(effective duty-40)/10. The ridge objective is mean squared lift error plus 0.01 times squared distance to the previous coefficients. Polar data must have >=30 samples, >=2-degree pitch span and >=2-percentage-point duty span, with feature condition number <=1e4. The candidate polar update uses beta=min(0.25, max(5 gf,0.25*range(measured lift))/max(abs(Phi*(c*-c_r)))). Wing fitting minimizes mean squared angle replay error normalized by the angle scale s_y, plus (0.03)^2 times squared scaled parameter change. It also fits initial angular velocity v0. The simulator branch uses integration=semi_implicit and the same 0.005 s dynamics. It checks raw sample rate, excitation, bounds, data-Jacobian conditioning, finite values and discrete stability. The wing blend is 0.25. Each blended candidate must have held-out RMSE strictly below 0.99 times the prior RMSE; otherwise that parameter block stays unchanged. The symbol q denotes either c or p, not one jointly fitted vector. Aborted runs are not fitted. No unobserved plant truth is passed as a fit target.\n\nLocal sources (reviewed 2026-10-01):\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\run_followLiftRef_mpc_multiactions.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\EXPERIMENT\\followLift\\MPC\\experiment_twin.py"}
+{"kind":"slide","id":"sl/vob9d3","slide":3,"title":"Fixed plant and adaptable prediction models","textShapes":18}
+{"kind":"textbox","id":"sh/f218rqlo","slide":3,"name":"text-100","text":"Fixed plant and adaptable prediction models","textPreview":"Fixed plant and adaptable prediction models","textChars":43,"textLines":1,"bbox":[48,35,1500,65]}
+{"kind":"textbox","id":"sh/g3upkv29","slide":3,"name":"text-101","text":"The twin starts with deliberately perturbed coefficients. Only its lift and wing parameters change.","textPreview":"The twin starts with deliberately perturbed coefficients. Only its lift and wing parameters change.","textChars":99,"textLines":1,"bbox":[50,111,1490,62]}
+{"kind":"textbox","id":"sh/143qt03u","slide":3,"name":"text-102","text":"Simulated plant","textPreview":"Simulated plant","textChars":15,"textLines":1,"bbox":[325,185,530,42]}
+{"kind":"textbox","id":"sh/6ds7el47","slide":3,"name":"text-103","text":"Digital twin used by MPC","textPreview":"Digital twin used by MPC","textChars":24,"textLines":1,"bbox":[990,185,565,42]}
+{"kind":"textbox","id":"sh/ry18nqls","slide":3,"name":"text-104","text":"Lift polar","textPreview":"Lift polar","textChars":10,"textLines":1,"bbox":[45,284,240,55]}
+{"kind":"shape","id":"sh/szapgbmd","slide":3,"name":"Calibrated table","bbox":[325,245,530,160]}
+{"kind":"textbox","id":"sh/t0jqpg3y","slide":3,"name":"text-105","text":"Calibrated table","textPreview":"Calibrated table","textChars":16,"textLines":1,"bbox":[339,257,502,42]}
+{"kind":"textbox","id":"sh/a9c7q5kb","slide":3,"name":"text-106","text":"L = table_interp(θ, U_eff)\nOriginal calibration stays fixed","textPreview":"L = table_interp(θ, U_eff) | Original calibration stays fixed","textChars":59,"textLines":2,"bbox":[341,305,498,88]}
+{"kind":"shape","id":"sh/bul8zalw","slide":3,"name":"Six fitted coefficients","bbox":[990,245,565,160]}
+{"kind":"textbox","id":"sh/vyt8fml8","slide":3,"name":"text-107","text":"Six fitted coefficients","textPreview":"Six fitted coefficients","textChars":23,"textLines":1,"bbox":[1004,257,537,42]}
+{"kind":"textbox","id":"sh/uxk7mhkn","slide":3,"name":"text-108","text":"L̂ = c₀ + c₁x + c₂x² + c₃z + c₄xz + c₅z²\nx = θ/15°,  z = (U_eff − 40)/10","textPreview":"L̂ = c₀ + c₁x + c₂x² + c₃z + c₄xz + c₅z² | x = θ/15°,  z = (U_eff − 40)/10","textChars":72,"textLines":2,"bbox":[1006,305,533,88]}
+{"kind":"textbox","id":"sh/h0vqhw3y","slide":3,"name":"text-109","text":"Wing dynamics","textPreview":"Wing dynamics","textChars":13,"textLines":1,"bbox":[45,501,245,55]}
+{"kind":"shape","id":"sh/gz2por2t","slide":3,"name":"Fixed wing parameters","bbox":[325,463,530,165]}
+{"kind":"textbox","id":"sh/32d8j6l4","slide":3,"name":"text-110","text":"Fixed wing parameters","textPreview":"Fixed wing parameters","textChars":21,"textLines":1,"bbox":[339,475,502,42]}
+{"kind":"textbox","id":"sh/i147q1kj","slide":3,"name":"text-111","text":"θ̈ + a₁θ̇ + a₀θ = b₀m + b₁ṁ\np_plant stays fixed","textPreview":"θ̈ + a₁θ̇ + a₀θ = b₀m + b₁ṁ | p_plant stays fixed","textChars":48,"textLines":2,"bbox":[341,523,498,93]}
+{"kind":"shape","id":"sh/54vqlw3a","slide":3,"name":"Four fitted coefficients","bbox":[990,463,565,165]}
+{"kind":"textbox","id":"sh/43mpsb2p","slide":3,"name":"text-112","text":"Four fitted coefficients","textPreview":"Four fitted coefficients","textChars":24,"textLines":1,"bbox":[1004,475,537,42]}
+{"kind":"textbox","id":"sh/r6d8n6lg","slide":3,"name":"text-113","text":"Same equation, with pᵣ = [a₀, a₁, b₀, b₁]\nSame 5 ms semi-implicit integration","textPreview":"Same equation, with pᵣ = [a₀, a₁, b₀, b₁] | Same 5 ms semi-implicit integration","textChars":77,"textLines":2,"bbox":[1006,523,533,93]}
+{"kind":"textbox","id":"sh/q547u1kv","slide":3,"name":"text-114","text":"Fan dynamics","textPreview":"Fan dynamics","textChars":12,"textLines":1,"bbox":[45,724,240,55]}
+{"kind":"shape","id":"sh/mxsj298z","slide":3,"name":"Known fan model in plant and twin","bbox":[325,691,1230,120]}
+{"kind":"textbox","id":"sh/ny1kbe9k","slide":3,"name":"text-115","text":"Known fan model in plant and twin","textPreview":"Known fan model in plant and twin","textChars":33,"textLines":1,"bbox":[339,703,1202,42]}
+{"kind":"textbox","id":"sh/oza14zq5","slide":3,"name":"text-116","text":"τ U̇_eff + U_eff = U_cmd,     τ = 2.6 s,     30% ≤ U_cmd ≤ 50%","textPreview":"τ U̇_eff + U_eff = U_cmd,     τ = 2.6 s,     30% ≤ U_cmd ≤ 50%","textChars":62,"textLines":1,"bbox":[341,751,1198,48]}
+{"kind":"textbox","id":"sh/90j2d4rq","slide":3,"name":"text-117","text":"L is lift in gram-force. m is motor angle. The fan dynamics stay fixed throughout the twinning process.","textPreview":"L is lift in gram-force. m is motor angle. The fan dynamics stay fixed throughout the twinning process.","textChars":103,"textLines":1,"bbox":[50,850,1500,34]}
+{"kind":"notes","id":"nt/vob9d3","slide":3,"text":"Original plant wing vector [a0,a1,b0,b1]=[109.44^2,2*0.029*109.44,109.44^2,-5.12]=[11977.1136,6.34752,11977.1136,-5.12]. The plant polar is the no-flow-corrected load-cell calibration 37, bilinearly interpolated and clipped to its grid. It is not the compressed polynomial shown for the twin. The twin polynomial uses angle clipped to +/-15 degrees and fan duty clipped to 30–50%. The current initialization multiplies plant wing coefficients by [0.85,1.30,1.15,0.70]. Its polar starts from a least-squares compression of the true table within +/-15 degrees, multiplied by [1.30,0.70,1.25,0.80,0.75,1.30] and shifted by +5 gf in c0. Thus this is a controlled synthetic initial mismatch, rather than an independently measured prior. These initialization choices are configurable. The differential equation gives the mechanical model; simulation, prediction and wing identification use the semi-implicit 5 ms recurrence, rather than an exact continuous-time integration. Fan lag tau=2.6 s and dead time td=0 are known and not identified. No guarantee is made that all fitted coefficients converge uniquely; b1 may be weakly identified.\n\nLocal sources (reviewed 2026-10-01):\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\SIMULATION\\run_followLiftRef_mpc_multiactions.py\nC:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\CODE\\EXPERIMENT\\followLift\\MPC\\experiment_twin.py"}

@@ -1,0 +1,103 @@
+log4cxx: setFile(C:\Users\poletti\AppData\Local\MiKTeX\miktex\log/pdflatex.log,true) call failed.
+log4cxx: IO Exception : status code = 720005(Access is denied.  )
+This is pdfTeX, Version 3.141592653-2.6-1.40.27 (MiKTeX 25.4) (preloaded format=pdflatex.fmt)
+ restricted \write18 enabled.
+entering extended mode
+(NOTES/mpc_lqr_pi_reinforcement_twinning_algorithm.tex
+LaTeX2e <2025-11-01>
+L3 programming layer <2025-11-06>
+(C:\Program Files\MiKTeX\tex/latex/base\article.cls
+Document Class: article 2025/01/22 v1.4n Standard LaTeX document class
+(C:\Program Files\MiKTeX\tex/latex/base\size11.clo))
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/geometry\geometry.sty
+(C:\Program Files\MiKTeX\tex/latex/graphics\keyval.sty)
+(C:\Program Files\MiKTeX\tex/generic/iftex\ifvtex.sty
+(C:\Program Files\MiKTeX\tex/generic/iftex\iftex.sty))
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/geometry\geometry.cfg))
+(C:\Program Files\MiKTeX\tex/latex/base\fontenc.sty)
+(C:\Program Files\MiKTeX\tex/latex/amsmath\amsmath.sty
+For additional information on amsmath, use the `?' option.
+(C:\Program Files\MiKTeX\tex/latex/amsmath\amstext.sty
+(C:\Program Files\MiKTeX\tex/latex/amsmath\amsgen.sty))
+(C:\Program Files\MiKTeX\tex/latex/amsmath\amsbsy.sty)
+(C:\Program Files\MiKTeX\tex/latex/amsmath\amsopn.sty))
+(C:\Program Files\MiKTeX\tex/latex/amsfonts\amssymb.sty
+(C:\Program Files\MiKTeX\tex/latex/amsfonts\amsfonts.sty))
+(C:\Program Files\MiKTeX\tex/latex/tools\bm.sty)
+(C:\Program Files\MiKTeX\tex/latex/xcolor\xcolor.sty
+(C:\Program Files\MiKTeX\tex/latex/graphics-cfg\color.cfg)
+(C:\Program Files\MiKTeX\tex/latex/graphics-def\pdftex.def)
+(C:\Program Files\MiKTeX\tex/latex/graphics\mathcolor.ltx))
+(C:\Program Files\MiKTeX\tex/latex/hyperref\hyperref.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/kvsetkeys\kvsetkeys.sty)
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/kvdefinekeys\kvdefinekeys.
+sty)
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/pdfescape\pdfescape.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/ltxcmds\ltxcmds.sty)
+(C:\Program Files\MiKTeX\tex/generic/pdftexcmds\pdftexcmds.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/infwarerr\infwarerr.sty)))
+ (C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/hycolor\hycolor.sty)
+(C:\Program Files\MiKTeX\tex/latex/hyperref\nameref.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/refcount\refcount.sty)
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/gettitlestring\gettitlestr
+ing.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/kvoptions\kvoptions.sty)))
+(C:\Program Files\MiKTeX\tex/latex/etoolbox\etoolbox.sty)
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/stringenc\stringenc.sty)
+(C:\Program Files\MiKTeX\tex/latex/hyperref\pd1enc.def)
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/intcalc\intcalc.sty)
+(C:\Program Files\MiKTeX\tex/latex/hyperref\puenc.def)
+(C:\Program Files\MiKTeX\tex/latex/url\url.sty)
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/bitset\bitset.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/bigintcalc\bigintcalc.sty)
+)) (C:\Program Files\MiKTeX\tex/latex/hyperref\hpdftex.def
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/latex/rerunfilecheck\rerunfilechec
+k.sty
+(C:\Users\poletti\AppData\Roaming\MiKTeX\tex/generic/uniquecounter\uniquecounte
+r.sty))) (C:\Program Files\MiKTeX\tex/latex/l3backend\l3backend-pdftex.def)
+(C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\tmp\latex_mpc_
+lqr_pi\mpc_lqr_pi_reinforcement_twinning_algorithm.aux)
+*geometry* driver: auto-detecting
+*geometry* detected driver: pdftex
+(C:\Program Files\MiKTeX\tex/context/base/mkii\supp-pdf.mkii
+[Loading MPS to PDF converter (version 2006.09.02).]
+)
+(C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\tmp\latex_mpc_
+lqr_pi\mpc_lqr_pi_reinforcement_twinning_algorithm.out)
+(C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\tmp\latex_mpc_
+lqr_pi\mpc_lqr_pi_reinforcement_twinning_algorithm.out)
+(C:\Program Files\MiKTeX\tex/latex/amsfonts\umsa.fd)
+(C:\Program Files\MiKTeX\tex/latex/amsfonts\umsb.fd) [1{C:/Users/poletti/AppDat
+a/Local/MiKTeX/fonts/map/pdftex/pdftex.map}{C:/Users/poletti/AppData/Roaming/Mi
+KTeX/fonts/enc/dvips/cm-super/cm-super-t1.enc}] [2] [3] [4] [5]
+(C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\tmp\latex_mpc_
+lqr_pi\mpc_lqr_pi_reinforcement_twinning_algorithm.aux) )<C:/Program Files/MiKT
+eX/fonts/type1/public/amsfonts/cm/cmbx10.pfb><C:/Program Files/MiKTeX/fonts/typ
+e1/public/amsfonts/cm/cmex10.pfb><C:/Program Files/MiKTeX/fonts/type1/public/am
+sfonts/cm/cmmi10.pfb><C:/Program Files/MiKTeX/fonts/type1/public/amsfonts/cm/cm
+mi6.pfb><C:/Program Files/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi8.pfb><C:/P
+rogram Files/MiKTeX/fonts/type1/public/amsfonts/cm/cmmib10.pfb><C:/Program File
+s/MiKTeX/fonts/type1/public/amsfonts/cmextra/cmmib8.pfb><C:/Program Files/MiKTe
+X/fonts/type1/public/amsfonts/cm/cmr10.pfb><C:/Program Files/MiKTeX/fonts/type1
+/public/amsfonts/cm/cmr6.pfb><C:/Program Files/MiKTeX/fonts/type1/public/amsfon
+ts/cm/cmr8.pfb><C:/Program Files/MiKTeX/fonts/type1/public/amsfonts/cm/cmss8.pf
+b><C:/Program Files/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy10.pfb><C:/Progra
+m Files/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy8.pfb><C:/Program Files/MiKTe
+X/fonts/type1/public/amsfonts/symbols/msbm10.pfb><C:/Users/poletti/AppData/Roam
+ing/MiKTeX/fonts/type1/public/cm-super/sfbx1000.pfb><C:/Users/poletti/AppData/R
+oaming/MiKTeX/fonts/type1/public/cm-super/sfbx1095.pfb><C:/Users/poletti/AppDat
+a/Roaming/MiKTeX/fonts/type1/public/cm-super/sfbx1440.pfb><C:/Users/poletti/App
+Data/Roaming/MiKTeX/fonts/type1/public/cm-super/sfrm1000.pfb><C:/Users/poletti/
+AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sfrm1095.pfb><C:/Users/polet
+ti/AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sfrm1200.pfb><C:/Users/po
+letti/AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sfrm1728.pfb><C:/Users
+/poletti/AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sfti1000.pfb><C:/Us
+ers/poletti/AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sfti1095.pfb><C:
+/Users/poletti/AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sftt1000.pfb>
+<C:/Users/poletti/AppData/Roaming/MiKTeX/fonts/type1/public/cm-super/sftt1095.p
+fb>
+Output written on "C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Glid
+ing\tmp\latex_mpc_lqr_pi\mpc_lqr_pi_reinforcement_twinning_algorithm.pdf" (5 pa
+ges, 424884 bytes).
+Transcript written on "C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\
+Gliding\tmp\latex_mpc_lqr_pi\mpc_lqr_pi_reinforcement_twinning_algorithm.log".

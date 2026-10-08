@@ -1,1050 +1,614 @@
-import os
+"""Follow-lift MPC: fixed simulated plant, initially wrong twin, after-run fits.
+
+The plant retains this script's calibrated force table and wing/fan constants.
+Importing the module does not load calibration, run experiments or open plots.
+"""
+import argparse
+import json
+from pathlib import Path
 import sys
 import time
-from collections import deque
-
-import joblib
-import matplotlib.pyplot as plt
-import numpy as np
-from scipy.interpolate import interp1d
 
 import jax
 import jax.numpy as jnp
-
-from jaxopt import LBFGS, LBFGSB, ScipyMinimize, ProjectedGradient
+from jaxopt import LBFGSB
+import numpy as np
 
 from reference_lift import L_ref_np, L_ref_jax
+import reference_lift as lift_reference
 
-#sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
-from UTILS.utils import (
-    av_mat,
-    rawToForce,
-    plotPolarsData,
-    computeCoeffPolar,
-    removeOutlierFilter,
-    loadPolarData,
-)
+HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent / 'EXPERIMENT' / 'followLift' / 'MPC'))
+from experiment_twin import initial_polar as compress_polar, fit_polar, fit_wing, polar_features
 
-# ============================================================
-# JAX setup
-# ============================================================
-jax.config.update("jax_enable_x64", False)
-#jax.config.update("jax_disable_jit", True)
+jax.config.update('jax_enable_x64', False)
 
-folder_out = './OFFLINE_data/SIM/'
-save_flag = False
-
-
-#%% Simulation parameters
-# =========================
+# Original simulated environment: these coefficients are never fitted/updated.
 Tf = 15.0
-dt = 0.005
-dt_control = 0.005
+dt = dt_control = 0.005
 dT_sampling = 0.01
-
-t = np.linspace(0, Tf, int(Tf / dt))
-
-# Multi-step motor commands, matching the experimental testbench.  The MPC
-# optimizes a signed pulse count and the plant executes at most one pulse per
-# model timestep.
-action_dir = np.array([-1, -1, -1, -1, -1, -1, -1, 0,
-                       1,  1,  1,  1,  1,  1,  1], dtype=np.int32)
-action_n = np.array([20, 15, 10, 7, 5, 2, 1, 0,
-                     1,  2,  5, 7, 10, 15, 20], dtype=np.int32)
-u_min, u_max = -float(np.max(action_n)), float(np.max(action_n))
-U_min, U_max = 30.0, 50.0
-
-w_alpha = 0.05# 5.0
-w_U = 0 #0.05 #0.001
-w_smooth_cost_step = 0 #1
-w_smooth_cost_duty = 0 #5
-
-#%% Lift polar
-# =========================
-CALIBRATION_NUM_w = 37
-CALIBRATION_NUM_p = 37
-
-
-folder_polar = '../calibration_data/polar_{}/'.format(CALIBRATION_NUM_p)
-folder_weight = '../calibration_data/weight_output/CALIBRATION_{}/'.format(CALIBRATION_NUM_w)
-
-#duty_cycle_list = [0, 30, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50]
-duty_cycle_list = [0, 30, 35, 40, 45, 50]
-duty_cycle_list_noZero = np.array(duty_cycle_list[1:], dtype=np.float64)
-
-nRepeat_Wind = 2
-removeOulier = True
-
-basis_type = 'lc'
-
-ridge_model = joblib.load(folder_weight + "ridge_model.joblib")
-ridge_model_mom = joblib.load(folder_weight + "ridge_model_mom.joblib")
-
-scaler = joblib.load(folder_weight + "x_scaler.joblib")
-scaler_mom = joblib.load(folder_weight + "x_scaler_mom.joblib")
-
-ridge_dict = {'model': ridge_model, 'scaler': scaler, 'basis_type': basis_type}
-
-pitch_list, X_pitch_flow, Y_pitch_flow, L_interp_noFlow, D_interp_noFlow = loadPolarData(
-    duty_cycle_list,
-    nRepeat_Wind,
-    ridge_dict,
-    removeOulier=removeOulier,
-    folder_polar=folder_polar
-)
-
-pitchAngle = pitch_list[0]
-
-Lift_list = []
-for j in range(len(duty_cycle_list_noZero)):
-    Lift_list.append(Y_pitch_flow[j][0, :] - L_interp_noFlow(pitch_list[j]))
-
-Lift_list = np.array(Lift_list, dtype=np.float64)
-Lift_list = Lift_list.reshape(len(duty_cycle_list_noZero), len(pitchAngle))
-
-pitchAngle_rad = np.deg2rad(pitchAngle)
-
-plt.figure()
-plt.plot(pitchAngle, Lift_list[0, :])
-plt.plot(pitchAngle, Lift_list[1, :])
-plt.plot(pitchAngle, Lift_list[2, :])
-
-
-# Convert interpolation data to JAX arrays once
-U_grid_jax = jnp.array(duty_cycle_list_noZero)
-theta_grid_jax = jnp.array(pitchAngle_rad)
-Lift_table_jax = jnp.array(Lift_list)
-
-#%% Dynamic parameters
-# =========================
-zeta_opt = 0.029
-wn_opt = 109.44
-b1_opt = -5.12
-
-a1 = 2 * zeta_opt * wn_opt
-a0 = wn_opt ** 2
-b1 = b1_opt
-b0 = wn_opt ** 2
-
+zeta_opt, wn_opt, b1_opt = 0.029, 109.44, -5.12
+a0, a1, b0, b1 = wn_opt**2, 2*zeta_opt*wn_opt, wn_opt**2, b1_opt
 delta_theta = np.deg2rad(0.225)
+duty_fan_step, tau_fan_duty_step = [10, 20], [2.6, 2.6]
+td = 0.0
+U_min, U_max = 30.0, 50.0
+action_n = np.array([20, 15, 10, 7, 5, 2, 1, 0, 1, 2, 5, 7, 10, 15, 20])
+u_min, u_max = -float(action_n.max()), float(action_n.max())
+CALIBRATION_NUM_w = CALIBRATION_NUM_p = 37
 
-# JAX constants
-a1_j = jnp.array(a1)
-a0_j = jnp.array(a0)
-b1_j = jnp.array(b1)
-b0_j = jnp.array(b0)
-dt_j = jnp.array(dt)
-dt_control_j = jnp.array(dt_control)
-delta_theta_j = jnp.array(delta_theta)
+# Original reference and MPC weights, including the current local w_alpha edit.
+th, dT_sc_control = 1.5, 0.2
+w_alpha, w_U = 0.5, 0.0
+w_smooth_cost_step = w_smooth_cost_duty = 0.0
+maxiter, tol = 20, 1e-2
+control_stride = round(dT_sc_control / dt)
+force_stride = round(dT_sampling / dt)
 
-#%% Plant state
-# =========================
-theta_w_curr = 0.0
-theta_w_dot = 0.0
-theta_m_curr = 0.0
-
-#%% Fan delay
-# =========================
-
-
-#tau_fan_interp = interp1d(duty_fan, tau_fan_duty, kind='quadratic', fill_value="extrapolate")
-duty_fan_step = [10, 20]
-tau_fan_duty_step = [2.6, 2.6]
-tau_fan_interp = interp1d(duty_fan_step, tau_fan_duty_step, kind='linear', fill_value="extrapolate")
-
-#### Fan dead time
-td = 0 #2.4 #2.4
-n_delay = int(np.round(td / dt_control))
-# tau_ref = 1.3
-# tau_ref_jnp = jnp.array(tau_ref)
-
-# Python buffers for real simulation loop
-#buffer_fan = deque([U_min] * max(n_delay, 1), maxlen=max(n_delay, 1))
-buffer_fan = deque([U_min] * max(2, 1), maxlen=max(2, 1))
-
-# JAX tau fit: use quadratic poly to avoid scipy interp inside jit
-tau_poly_coeff   = np.polyfit(duty_fan_step, tau_fan_duty_step, deg=1)
-tau_poly_coeff_j = jnp.array(tau_poly_coeff)
-
-def tau_fan_jax(U):
-    # a_, b_, c_ = tau_poly_coeff_j
-    # return a_ * U * U + b_ * U + c_
-    b_, c_ = tau_poly_coeff_j
-    return  b_ * U + c_
-
-def step_first_order_fan_python(t_now, u, y_prev, buffer):
-    buffer.append(float(u))
-    if n_delay > 0:
-        # buffer.append(float(u))
-        if t_now > td:
-            u_del = buffer[0]
-        else:
-            u_del = U_min
-    else:
-        u_del = float(u)
-    
-    tau = float(tau_fan_interp(np.abs(u_del - buffer[-2]))) # tau_ref
-    y = dt_control * (u_del - y_prev) / tau + y_prev
-    return y
-
-#%% MPC parameters
-# =========================
-# Same control-interval logic as the experimental testbench, kept procedural.
-th = 1.5
-dT_sc_control = 0.2 # every dT_sc_control a control action can be proposed
-
-# Express the control interval as an exact integer number of model steps.
-control_stride = int(round(dT_sc_control / dt_control))
-if control_stride < 1:
-    raise ValueError("dT_sc_control must be at least one dt_control")
-if not np.isclose(control_stride * dt_control, dT_sc_control):
-    raise ValueError("dT_sc_control must be an integer multiple of dt_control")
-
-# The model is integrated at dt_control, while a new optimized action is loaded
-# every control_stride model steps.  ceil keeps the final partial interval.
-ncontrol_horizon = int(round(th / dt_control))
-ncontrol_tick_horizon = int(np.ceil(ncontrol_horizon / control_stride))
-
-print('Horizon time = {} s'.format(th))
-print('Control interval = {} s ({} model steps), {} optimized actions'.format(
-    dT_sc_control, control_stride, ncontrol_tick_horizon
-))
+# Controlled initial mismatch. Plant truth is used only for initialization
+# and diagnostic comparisons; it is never passed as an identification target.
+twin_wing_scale = np.array([0.85, 1.30, 1.15, 0.70])  # a0, a1, b0, b1
+twin_polar_scale = np.array([1.30, 0.70, 1.25, 0.80, 0.75, 1.30]) #np.array([1.10, 0.80, 1.15, 0.80, 0.85, 1.20])
+twin_lift_offset = 5.0  # gram-force, added to the initial c0
 
 
-# JAX constants
-td_j = jnp.array(td)
-n_delay_j = n_delay
+def load_polar():
+    """Original lc calibration and no-flow-corrected lift table [gf]."""
+    import joblib
+    from UTILS.utils import loadPolarData
+    weights = HERE.parent / 'calibration_data' / 'weight_output' / f'CALIBRATION_{CALIBRATION_NUM_w}'
+    folder = HERE.parent / 'calibration_data' / f'polar_{CALIBRATION_NUM_p}'
+    ridge = dict(model=joblib.load(weights / 'ridge_model.joblib'),
+                 scaler=joblib.load(weights / 'x_scaler.joblib'), basis_type='lc')
+    duty = np.array([30., 35., 40., 45., 50.])
+    pitch, _, forces, lift_zero, _ = loadPolarData(
+        [0, *duty.astype(int)], 2, ridge, removeOulier=True, folder_polar=str(folder) + '/')
+    table = np.asarray([force[0, :] - lift_zero(angles)
+                        for force, angles in zip(forces, pitch)], dtype=float)
+    return duty, np.deg2rad(np.asarray(pitch[0], dtype=float)), table
 
-# bounds arrays for vector optimization
-lower_bounds_np = np.empty(2 * ncontrol_tick_horizon, dtype=np.float64)
-upper_bounds_np = np.empty(2 * ncontrol_tick_horizon, dtype=np.float64)
-lower_bounds_np[0::2] = u_min
-upper_bounds_np[0::2] = u_max
-lower_bounds_np[1::2] = U_min
-upper_bounds_np[1::2] = U_max
 
-lower_bounds = jnp.array(lower_bounds_np)
-upper_bounds = jnp.array(upper_bounds_np)
-
-#%% JAX model functions
-# =========================
 def fast_interp_jax(U, theta, U_grid, theta_grid, values):
-    """
-    Bilinear interpolation on regular grid with clipping.
-    """
-
+    """Original bilinear polar, used only by the simulated plant."""
     Uc = jnp.clip(U, U_grid[0], U_grid[-1])
-    thetac = jnp.clip(theta, theta_grid[0], theta_grid[-1])
-
-    i = jnp.searchsorted(U_grid, Uc, side='right') - 1
-    j = jnp.searchsorted(theta_grid, thetac, side='right') - 1
-
-    i = jnp.clip(i, 0, U_grid.shape[0] - 2)
-    j = jnp.clip(j, 0, theta_grid.shape[0] - 2)
-
-    U1, U2 = U_grid[i], U_grid[i + 1]
-    t1, t2 = theta_grid[j], theta_grid[j + 1]
-
-    Q11 = values[i, j]
-    Q12 = values[i, j + 1]
-    Q21 = values[i + 1, j]
-    Q22 = values[i + 1, j + 1]
-
-    denom = (U2 - U1) * (t2 - t1)
-
-    return (
-        Q11 * (U2 - Uc) * (t2 - thetac)
-        + Q21 * (Uc - U1) * (t2 - thetac)
-        + Q12 * (U2 - Uc) * (thetac - t1)
-        + Q22 * (Uc - U1) * (thetac - t1)
-    ) / denom
-
-
-def predict_dynamics_jax(state, u):
-    theta_w, theta_w_dot, theta_m = state
-    
-    
-
-    theta_m_next = theta_m + u * delta_theta_j
-    theta_m_dot = (theta_m_next - theta_m) / dt_j
-
-    theta_w_ddot = (
-        -a1_j * theta_w_dot
-        -a0_j * theta_w
-        + b1_j * theta_m_dot
-        + b0_j * theta_m_next
-    )
-
-    theta_w_dot_next = theta_w_dot + theta_w_ddot * dt_j
-    theta_w_next = theta_w + theta_w_dot_next * dt_j
-
-    return jnp.array([theta_w_next, theta_w_dot_next, theta_m_next])
-
-def cost_aero_jax(L, L_ref_val, alpha, U, track_separated_cost=False):
-    c1 = (L - L_ref_val) ** 2
-    c2 = w_alpha * alpha ** 2
-    c3 = w_U * U ** 2
-
-    if track_separated_cost:
-        return c1, c2, c3
-    return c1 + c2 + c3
-
-def update_fan_delay_jax(t_now, U_cmd, U_delay_prev, fan_buffer):
-    """
-    fan_buffer: shape (n_delay,) containing oldest->newest delayed commands
-    """
-   
-    
-    if n_delay > 0:
-        fan_buffer_next = jnp.concatenate([fan_buffer[1:], jnp.array([U_cmd])])
-        u_del = jnp.where(t_now > td_j, fan_buffer_next[0], U_min)
-    else:
-        fan_buffer_next = jnp.concatenate([fan_buffer[1:], jnp.array([U_cmd])])
-        u_del = U_cmd
-        
-    tau = tau_fan_jax(jnp.abs(u_del-fan_buffer_next[-2])) # tau_ref_jnp
-    U_delay_next = dt_control_j * (u_del - U_delay_prev) / tau + U_delay_prev
-    return U_delay_next, fan_buffer_next
-
-def unpack_controls(u_flat):
-    u_motor = u_flat[0::2]
-    u_fan   = u_flat[1::2]
-    return u_motor, u_fan
-
-u_debug = []
-def mpc_cost_jax(u_flat, state0, t_curr, U_delay0, fan_buffer0):
-    u_motor_seq, U_fan_seq = unpack_controls(u_flat)
-    #u_debug.append(u_motor_seq)
-    def scan_step(carry, k):
-        state, tk, pending_action, U_delay_curr, fan_buffer_curr, U_cmd_curr = carry
-
-        action_index = jnp.minimum(
-            k // control_stride,
-            ncontrol_tick_horizon - 1
-        )
-        apply_new_control = (k % control_stride) == 0
-
-        # Load the newly selected signed pulse count at a control instant.
-        pending_action = jnp.where(
-            apply_new_control,
-            u_motor_seq[action_index],
-            pending_action
-        )
-
-        # Execute at most one motor pulse per model timestep.  A multi-step
-        # command is therefore spread over successive model steps.
-        motor_cmd = jnp.clip(pending_action, -1.0, 1.0)
-        pending_action_next = pending_action - motor_cmd
-
-        # Hold fan duty between control instants.
-        U_cmd_next = jnp.where(
-            apply_new_control,
-            U_fan_seq[action_index],
-            U_cmd_curr
-        )
-        
-        # motor_cmd = jnp.clip(
-        # jnp.round(motor_cmd_raw),
-        # -1,
-        # 1
-        # )
-
-
-        # Mechanical dynamic step
-        state_next = predict_dynamics_jax(state, motor_cmd)
-        
-        # Update time
-        tk_next = t_curr + (k + 1.0) * dt_control_j
-
-        # Update fan buffer and apply delay to U
-        U_delay_next, fan_buffer_next = update_fan_delay_jax(
-            tk_next, U_cmd_next, U_delay_curr, fan_buffer_curr
-        )
-        #print(t_r,t_r_prev, k,j_idx)
-
-        theta_w_next = state_next[0]
-        L = fast_interp_jax(U_delay_next, theta_w_next, U_grid_jax, theta_grid_jax, Lift_table_jax)
-        L_ref_k = L_ref_jax(tk_next)
-        cost_k = cost_aero_jax(L, L_ref_k, theta_w_next, U_delay_next)
-
-        carry_next = (
-            state_next,
-            tk_next,
-            pending_action_next,
-            U_delay_next,
-            fan_buffer_next,
-            U_cmd_next,
-        )
-        return carry_next, cost_k
-
-    init_U_cmd = U_fan_seq[0]
-    init_carry = (
-        state0,
-        t_curr,
-        jnp.array(0.0, dtype=state0.dtype),
-        U_delay0,
-        fan_buffer0,
-        init_U_cmd,
-    )
-
-    _, costs = jax.lax.scan(
-        scan_step,
-        init_carry,
-        jnp.arange(ncontrol_horizon, dtype=jnp.int32)
-    )
-    smooth_penalty_step = w_smooth_cost_step * jnp.sum((u_flat[2::2] - u_flat[:-2:2]) ** 2)
-    smooth_penalty_duty = w_smooth_cost_duty * jnp.sum((u_flat[3::2] - u_flat[1:-1:2]) ** 2)
-    smooth_penalty = smooth_penalty_step + smooth_penalty_duty
-    return jnp.sum(costs) + smooth_penalty
-
-mpc_cost_jit = jax.jit(mpc_cost_jax)
-mpc_grad_jit = jax.jit(jax.grad(mpc_cost_jax))
-
-#%% Q solver
-
-#### maxiter
-maxiter = 20
-tol = 1e-2
-
-
-def projected_gradient_solve(u0, state0, t_curr, U_delay0, fan_buffer0,
-                             n_iters=20, step_size=0.05):
-    """
-    Simple projected gradient descent.
-    """
-    u = jnp.clip(u0, lower_bounds, upper_bounds)
-    
-    def body_fun(_, u_curr):
-        g = mpc_grad_jit(u_curr, state0, t_curr, U_delay0, fan_buffer0)
-        u_next = u_curr - step_size * g
-        u_next = jnp.clip(u_next, lower_bounds, upper_bounds)
-        return u_next
-
-    u = jax.lax.fori_loop(0, n_iters, body_fun, u)
-
-    return u
-
-lbfgs_solver = LBFGS(
-    fun=mpc_cost_jit,
-    maxiter=maxiter,
-    tol = tol,
-    jit=True,
-)
-
-def LBFGS_solve(u0, state0, t_curr, U_delay0, fan_buffer0):
-
-    u_init = jnp.clip(u0, lower_bounds, upper_bounds)
-    
-    sol = lbfgs_solver.run(
-        u_init,
-        state0=state0,
-        t_curr=t_curr,
-        U_delay0=U_delay0,
-        fan_buffer0=fan_buffer0
-    )
-
-    u = jnp.clip(sol.params, lower_bounds, upper_bounds)
-
-    return u, sol.state.iter_num, sol.state.value
-
-lbfgsb_solver = LBFGSB(
-    fun=mpc_cost_jit,
-    maxiter=maxiter,
-    tol=tol,
-    jit=True,
-)
-
-def LBFGSB_solve(u0, state0, t_curr, U_delay0, fan_buffer0):
-
-    u_init = jnp.clip(u0, lower_bounds, upper_bounds)
-
-    sol = lbfgsb_solver.run(
-        init_params=u_init,
-        bounds=(lower_bounds, upper_bounds),
-        state0=state0,
-        t_curr=t_curr,
-        U_delay0=U_delay0,
-        fan_buffer0=fan_buffer0
-    )
-
-    u = sol.params
-
-    return u, sol.state.iter_num, sol.state.value
-
-def projection(x, hyperparams=None):
-    return jnp.clip(x, lower_bounds, upper_bounds)
-
-
-solver = ProjectedGradient(
-    fun=mpc_cost_jit,
-    projection=projection,
-    maxiter=maxiter,
-    tol=tol,
-    jit=True
-)
-
-    
-def PG_solve(u0, state0, t_curr, U_delay0, fan_buffer0, n_iters=20):
-
-    sol = solver.run(
-        u0,
-        state0=state0,
-        t_curr=t_curr,
-        U_delay0=U_delay0,
-        fan_buffer0=fan_buffer0
-    )
-
-    return sol.params
-
-
-def SLSQP_solve(
-    u0,
-    state0,
-    t_curr,
-    U_delay0,
-    fan_buffer0,
-    n_iters=20,
-):
-    """
-    JAX objective + SciPy SLSQP optimizer
-    with bound constraints.
-
-    Equivalent spirit to your original scipy.optimize.minimize(..., method='SLSQP')
-    but uses your JAX cost function.
-    """
-
-    # clip initial guess
-    u_init = jnp.clip(u0, lower_bounds, upper_bounds)
-
-    # SciPy bounds format:
-    # [(low0, high0), (low1, high1), ...]
-    bounds = list(zip(
-        list(lower_bounds.tolist()),
-        list(upper_bounds.tolist())
-    ))
-
-    solver = ScipyMinimize(
-        fun=mpc_cost_jit,
-        method="SLSQP",
-        maxiter=n_iters,
-        tol=1e-3,
-        bounds=bounds,
-        options={
-            "disp": False,
-        },
-    )
-
-    sol = solver.run(
-        u_init,
-        state0=state0,
-        t_curr=t_curr,
-        U_delay0=U_delay0,
-        fan_buffer0=fan_buffer0,
-    )
-
-    # extract optimized params
-    u_opt = jnp.clip(sol.params, lower_bounds, upper_bounds)
-
-    return u_opt
-projected_gradient_solve_jit = jax.jit(projected_gradient_solve)
-lfbgs_solve_jit              = jax.jit(LBFGS_solve)
-lfbgsb_solve_jit              = jax.jit(LBFGSB_solve)
-pg_solve_jit                 = jax.jit(PG_solve)
-slsqp_solve_jit              = jax.jit(SLSQP_solve)
-
-#%% Run
-# =========================
-MPC_ON = True
-
-ACTION_STEP    = True  # must be true to activate the next line
-NB_ACT_APPLIED = 1     # nb of MPC actions applied (used for speedup)
-
-GD_ITERS = 20
-GD_STEP  = 0.05     # for pg_vanilla_only
-Q_SOLVER = "lfbgs"
-
-
-theta_w_hist, theta_w_dot_hist, theta_m_hist       = [], [], []
-u_hist, t_hist, L_list_log                         = [], [], []
-cost_L_history, cost_alpha_history, cost_U_history = [], [], []
-u_delay_list                                       = []
-iter_num_list,cost_list                            = [], []
-# Simulated timestamps at which the experimental loop is allowed to optimize
-# and actuate.  Consecutive entries are dT_sc_control apart.
-mpc_update_times, action_apply_times                = [], []
-
-if MPC_ON:
-    u_guess = np.zeros(2 * ncontrol_tick_horizon, dtype=np.float64)
-    u_guess[0::2] = 0.0
-    u_guess[1::2] = U_min
-else:
-    u_guess = np.load('u_uU.npy')
-
-n_steps = len(t)
-
-U_delay = U_min
-
-u_debug_list = []
-
-print_every = 20
-last_u_seq = u_guess.copy()
-k = 0
-tcurr = 0
-U_cmd_curr = U_min
-k_print = -18000
-start_time = time.time()
-while k < n_steps:
-    if (k - k_print)>20:
-        print(k, '/', n_steps)
-        k_print = k
-
-    #tcurr = k * dt
-
-    if MPC_ON:
-        # This outer loop is one experimental control iteration.  The next MPC
-        # solve is not reached until control_stride plant steps have elapsed.
-        mpc_update_times.append(tcurr)
-        start_time_mpc = time.time()
-        state0_j     = jnp.array([theta_w_curr, theta_w_dot, theta_m_curr], dtype=jnp.float64)
-        t_curr_j     = jnp.array(tcurr, dtype=jnp.float64)
-        U_delay_j    = jnp.array(U_delay, dtype=jnp.float64)
-        fan_buffer_j = jnp.array(np.array(buffer_fan), dtype=jnp.float64)
-        u0_j         = jnp.array(u_guess, dtype=jnp.float64)
-
-        if Q_SOLVER == "pg_vanilla":
-            u_seq_j = projected_gradient_solve_jit(
-                u0_j,
-                state0_j,
-                t_curr_j,
-                U_delay_j,
-                fan_buffer_j,
-                n_iters=GD_ITERS,
-                step_size=GD_STEP
-            )
-        elif Q_SOLVER == "pg":
-            u_seq_j = pg_solve_jit(
-                u0_j,
-                state0_j,
-                t_curr_j,
-                U_delay_j,
-                fan_buffer_j,
-                n_iters=GD_ITERS,
-            )
-            n_iter_j = 0;cost_j=0
-        elif Q_SOLVER == "lfbgs":
-            u_seq_j, n_iter_j, cost_j = lfbgs_solve_jit(
-                u0_j,
-                state0_j,
-                t_curr_j,
-                U_delay_j,
-                fan_buffer_j
-                )
-            u_debug_list.append(u_debug)
-            u_debug = []
-        elif Q_SOLVER == "lfbgsb":
-            u_seq_j, n_iter_j, cost_j = lfbgsb_solve_jit(
-                u0_j,
-                state0_j,
-                t_curr_j,
-                U_delay_j,
-                fan_buffer_j)
-        elif Q_SOLVER == "slsqp":
-            print('slsqp')
-            u_seq_j = slsqp_solve_jit(
-                u0_j,
-                state0_j,
-                t_curr_j,
-                U_delay_j,
-                fan_buffer_j,
-                n_iters=GD_ITERS,
-            )
-
-        u_seq = np.array(u_seq_j)
-        #u_seq_j.block_until_ready()
-        print('MPC dt',time.time() - start_time_mpc)
-        last_u_seq = u_seq.copy()
-        
-        # convergence check
-        n_iter = int(n_iter_j)
-        iter_num_list.append(n_iter)
-        cost_list.append(cost_j)
-    else:
-        u_seq = last_u_seq.copy()
-
-    # u_step = u_seq[0]
-    # U_step = u_seq[1]
-    # u_apply = int(np.round(u_step))
-    # u_apply = np.clip(u_apply, -1, 1)
-    
-    u_motor_seq, U_fan_seq = unpack_controls(u_seq)
-
-    #### SIM
-    # Apply the action once at this control instant.  Optimization and action
-    # application therefore occur only once per dT_sc_control, as on the rig.
-    intervals_to_apply = NB_ACT_APPLIED if ACTION_STEP else 1
-    for action_index in range(intervals_to_apply):
-        action_apply_times.append(tcurr)
-        # The optimized motor variable is a signed number of pulses.
-        pulse_command = int(np.clip(
-            np.round(u_motor_seq[action_index]),
-            u_min,
-            u_max
-        ))
-        pending_action = pulse_command
-        U_cmd_curr = float(U_fan_seq[action_index])
-
-        for model_step in range(control_stride):
-            if k >= n_steps:
+    tc = jnp.clip(theta, theta_grid[0], theta_grid[-1])
+    i = jnp.clip(jnp.searchsorted(U_grid, Uc, side='right')-1, 0, len(U_grid)-2)
+    j = jnp.clip(jnp.searchsorted(theta_grid, tc, side='right')-1, 0, len(theta_grid)-2)
+    r = (Uc-U_grid[i])/(U_grid[i+1]-U_grid[i])
+    s = (tc-theta_grid[j])/(theta_grid[j+1]-theta_grid[j])
+    return ((1-r)*(1-s)*values[i, j] + r*(1-s)*values[i+1, j]
+            + (1-r)*s*values[i, j+1] + r*s*values[i+1, j+1])
+
+
+def twin_lift_jax(U, theta, coefficients):
+    """Six-coefficient local lift polar; same basis as the bench estimator."""
+    x = jnp.clip(theta, -np.deg2rad(15), np.deg2rad(15))/np.deg2rad(15)
+    z = (jnp.clip(U, U_min, U_max)-40.0)/10.0
+    return jnp.dot(jnp.array([1., x, x*x, z, x*z, z*z]), coefficients)
+
+
+def predict_dynamics_jax(state, pulse, wing_coeff):
+    """Original semi-implicit Euler step; coefficients are an explicit input."""
+    theta, rate, motor = state
+    a0_, a1_, b0_, b1_ = wing_coeff
+    motor_next = motor + pulse*delta_theta
+    acceleration = -a1_*rate-a0_*theta+b1_*pulse*delta_theta/dt+b0_*motor_next
+    rate_next = rate+dt*acceleration
+    return jnp.array([theta+dt*rate_next, rate_next, motor_next])
+
+
+def update_fan_delay_jax(command, effective, buffer):
+    buffer_next = jnp.concatenate((buffer[1:], jnp.reshape(command, (1,))))
+    delayed = buffer_next[0] if round(td/dt) > 0 else command
+    effective_next = effective+dt*(delayed-effective)/tau_fan_duty_step[0]
+    return effective_next, buffer_next
+
+
+def make_controller(horizon=th, max_iterations=maxiter):
+    """Bounded multi-action MPC; only the twin arrays enter its predictions."""
+    count = round(horizon/dt)
+    if count < 1 or not np.isclose(count*dt, horizon):
+        raise ValueError('horizon must be a positive multiple of dt')
+    n_actions = int(np.ceil(count/control_stride))
+    lower = jnp.tile(jnp.array([u_min, U_min]), n_actions)
+    upper = jnp.tile(jnp.array([u_max, U_max]), n_actions)
+
+    def cost(controls, state0, t_curr, effective0, buffer0, polar, wing):
+        motor_sequence, fan_sequence = controls[0::2], controls[1::2]
+
+        def step(carry, k):
+            state, effective, buffer, pending = carry
+            index = jnp.minimum(k//control_stride, n_actions-1)
+            pending = jnp.where(k % control_stride == 0, motor_sequence[index], pending)
+            pulse = jnp.clip(pending, -1., 1.)
+            state = predict_dynamics_jax(state, pulse, wing)
+            effective, buffer = update_fan_delay_jax(fan_sequence[index], effective, buffer)
+            lift = twin_lift_jax(effective, state[0], polar)
+            error = lift-L_ref_jax(t_curr+(k+1)*dt)
+            value = error**2+w_alpha*state[0]**2+w_U*effective**2
+            # The quadratic twin is fitted only within +/-15 degrees.
+            value += 1e6*jnp.maximum(jnp.abs(state[0])-np.deg2rad(15), 0.)**2
+            return (state, effective, buffer, pending-pulse), value
+
+        _, values = jax.lax.scan(step, (state0, effective0, buffer0, jnp.array(0.)), jnp.arange(count))
+        return (jnp.sum(values)+w_smooth_cost_step*jnp.sum(jnp.diff(motor_sequence)**2)
+                +w_smooth_cost_duty*jnp.sum(jnp.diff(fan_sequence)**2))
+
+    solver = LBFGSB(fun=cost, maxiter=max_iterations, tol=tol, jit=True)
+
+    @jax.jit
+    def solve(guess, state, current_time, effective, buffer, polar, wing):
+        solution = solver.run(jnp.clip(guess, lower, upper), bounds=(lower, upper),
+                              state0=state, t_curr=current_time, effective0=effective,
+                              buffer0=buffer, polar=polar, wing=wing)
+        return solution.params, solution.state.iter_num, solution.state.value
+    return solve
+
+
+def plant_step(state, pulse, wing):
+    """NumPy plant step, independent of the MPC's parameter arrays/JAX cache."""
+    theta, rate, motor = state
+    motor_next = motor+pulse*delta_theta
+    acceleration = -wing[1]*rate-wing[0]*theta+wing[3]*pulse*delta_theta/dt+wing[2]*motor_next
+    rate_next = rate+dt*acceleration
+    return np.array([theta+dt*rate_next, rate_next, motor_next])
+
+
+def run_simulation(*, repetitions=5, duration=Tf, horizon=th, max_iterations=maxiter,
+                   noise_lift=0.2, noise_angle_deg=0.01, seed=7, update_twin=True,
+                   output=None, verbose=False, polar_data=None,
+                   initial_wing=None, initial_polar=None):
+    """Repeat closed-loop trials; fit only measured signals after each trial."""
+    n_steps = round(duration/dt)
+    if repetitions < 1 or n_steps < 1 or not np.isclose(n_steps*dt, duration):
+        raise ValueError('positive repetitions and a duration divisible by dt are required')
+    if noise_lift < 0 or noise_angle_deg < 0 or max_iterations < 1:
+        raise ValueError('invalid noise level or solver iteration count')
+    duty_grid, angle_grid, lift_table = (load_polar() if polar_data is None else polar_data)
+    duty_grid, angle_grid, lift_table = [np.asarray(v, dtype=float).copy()
+                                         for v in (duty_grid, angle_grid, lift_table)]
+    plant_wing = np.array([a0, a1, b0, b1])
+    polar_reference = compress_polar(angle_grid, duty_grid, lift_table)
+    wing = plant_wing*twin_wing_scale if initial_wing is None else np.asarray(initial_wing).copy()
+    polar = (polar_reference*twin_polar_scale+np.array([twin_lift_offset, 0, 0, 0, 0, 0])
+             if initial_polar is None else np.asarray(initial_polar).copy())
+    if (wing.shape != (4,) or polar.shape != (6,) or np.any(wing[:3] <= 0)
+            or not np.all(np.isfinite(np.r_[wing, polar]))
+            or dt*dt*wing[0]+2*dt*wing[1] >= 4):
+        raise ValueError('invalid initial twin or unstable discrete wing model')
+    for frozen in (plant_wing, duty_grid, angle_grid, lift_table):
+        frozen.setflags(write=False)
+    polar_grid_features = polar_features(angle_grid[None, :], duty_grid[:, None])
+    polar_domain = np.abs(angle_grid) <= np.deg2rad(15)+1e-10
+    polar_error = lambda c: float(np.sqrt(np.mean(((polar_grid_features @ c-lift_table)[:, polar_domain])**2)))
+    plant_lift = jax.jit(lambda U, theta: fast_interp_jax(
+        U, theta, jnp.asarray(duty_grid), jnp.asarray(angle_grid), jnp.asarray(lift_table)))
+    solve = make_controller(horizon, max_iterations)
+    n_actions = int(np.ceil(round(horizon/dt)/control_stride))
+    buffer_length = max(round(td/dt)+1, 2)
+    history = dict(runs=[], plant_wing=plant_wing, plant_polar_reference=polar_reference,
+                   initial_wing=wing.copy(), initial_polar=polar.copy(),
+                   wing_history=[wing.copy()], polar_history=[polar.copy()],
+                   polar_grid_rmse=[polar_error(polar)],
+                   config=dict(repetitions=repetitions, duration=duration, dt=dt,
+                               control_interval=dT_sc_control, force_interval=dT_sampling,
+                               horizon=horizon, max_iterations=max_iterations,
+                               noise_lift_gf=noise_lift, noise_angle_deg=noise_angle_deg,
+                               seed=seed, update_twin=update_twin, fan_tau=tau_fan_duty_step[0],
+                               fan_dead_time=td, force_units='gram-force',
+                               w_alpha=w_alpha, w_U=w_U,
+                               w_smooth_step=w_smooth_cost_step, w_smooth_duty=w_smooth_cost_duty,
+                               reference_case=lift_reference.ref,
+                               wing_order=['a0', 'a1', 'b0', 'b1']))
+    rng = np.random.default_rng(seed)
+    output = None if output is None else Path(output)
+    if output is not None:
+        output.mkdir(parents=True, exist_ok=True)
+        np.savez(output / 'plant.npz', wing=plant_wing, duty_grid=duty_grid,
+                 angle_grid=angle_grid, lift_table=lift_table, polar_reference=polar_reference)
+
+    # Compile before timing trials. Explicit twin inputs are reused each episode.
+    guess = jnp.asarray(np.tile([0., U_min], n_actions), dtype=jnp.float32)
+    warm = solve(guess, jnp.zeros(3), jnp.array(0.), jnp.array(U_min),
+                 jnp.full(buffer_length, U_min), jnp.asarray(polar, dtype=jnp.float32),
+                 jnp.asarray(wing, dtype=jnp.float32))
+    warm[0].block_until_ready()
+
+    for episode in range(repetitions):
+        before = time.perf_counter()
+        state = np.zeros(3)
+        effective = estimated_effective = U_min
+        fan_buffer = np.full(buffer_length, U_min)
+        guess = np.tile([0., U_min], n_actions)
+        frozen_polar = jnp.asarray(polar, dtype=jnp.float32)
+        frozen_wing = jnp.asarray(wing, dtype=jnp.float32)
+        measured_theta = rng.normal(0., np.deg2rad(noise_angle_deg))
+        run = {key: [] for key in ('time', 'theta_true', 'theta_measured', 'theta_rate_measured',
+             'motor_angle', 'pulse', 'fan_command', 'effective_duty', 'lift_true', 'lift_measured',
+             'force_t', 'force_theta', 'force_lift', 'force_duty', 'motor_t', 'motor_event_angle',
+             'mpc_time', 'mpc_actions', 'mpc_cost', 'mpc_iterations', 'mpc_solve_seconds')}
+        run.update(twin_wing_before=wing.copy(), twin_polar_before=polar.copy())
+        run['motor_t'].append(0.)
+        run['motor_event_angle'].append(0.)
+        outcome = 'completed'
+        pending = 0
+        command = U_min
+        rate_estimate = 0.
+        for k in range(n_steps+1):
+            current_time = k*dt
+            true_lift = float(plant_lift(effective, state[0]))
+            measured_lift = true_lift+rng.normal(0., noise_lift)
+            for key, value in dict(time=current_time, theta_true=state[0],
+                theta_measured=measured_theta, theta_rate_measured=rate_estimate,
+                motor_angle=state[2], pulse=0, fan_command=command,
+                effective_duty=effective, lift_true=true_lift, lift_measured=measured_lift).items():
+                run[key].append(value)
+            if k % force_stride == 0:
+                for key, value in zip(('force_t', 'force_theta', 'force_lift', 'force_duty'),
+                                      (current_time, measured_theta, measured_lift, estimated_effective)):
+                    run[key].append(value)
+            if not np.all(np.isfinite(state)) or abs(state[0]) > np.deg2rad(17):
+                outcome = 'pitch_limit_or_nonfinite_state'
                 break
+            if k == n_steps:
+                break
+            if k % control_stride == 0:
+                if len(run['theta_measured']) >= 5:
+                    rate_estimate = float(np.polyfit(np.arange(5)*dt, run['theta_measured'][-5:], 1)[0])
+                run['theta_rate_measured'][-1] = rate_estimate
+                # MPC sees encoder-derived state and known commands, never true wing rate.
+                measured_state = jnp.array([measured_theta, rate_estimate, state[2]], dtype=jnp.float32)
+                solve_start = time.perf_counter()
+                controls, iterations, cost = solve(jnp.asarray(guess, dtype=jnp.float32),
+                    measured_state, jnp.array(current_time, dtype=jnp.float32),
+                    jnp.array(estimated_effective, dtype=jnp.float32), jnp.asarray(fan_buffer, dtype=jnp.float32),
+                    frozen_polar, frozen_wing)
+                controls = np.asarray(controls)
+                if not np.all(np.isfinite(controls)) or not np.isfinite(float(cost)):
+                    outcome = 'solver_failure'
+                    break
+                pending = int(np.clip(np.round(controls[0]), u_min, u_max))
+                command = float(np.clip(controls[1], U_min, U_max))
+                run['mpc_time'].append(current_time)
+                run['mpc_actions'].append([pending, command])
+                run['mpc_iterations'].append(int(iterations))
+                run['mpc_cost'].append(float(cost))
+                run['mpc_solve_seconds'].append(time.perf_counter()-solve_start)
+                guess[:-2] = controls[2:]
+                guess[-2:] = [0., controls[-1]]
+            pulse = int(np.clip(pending, -1, 1))
+            pending -= pulse
+            run['pulse'][-1], run['fan_command'][-1] = pulse, command
+            state = plant_step(state, pulse, plant_wing)
+            if pulse:
+                # End-of-step convention matches the discrete identification replay.
+                run['motor_t'].append((k+1)*dt)
+                run['motor_event_angle'].append(state[2])
+            fan_buffer = np.r_[fan_buffer[1:], command]
+            delayed = fan_buffer[0] if round(td/dt) > 0 else command
+            effective += dt*(delayed-effective)/tau_fan_duty_step[0]
+            estimated_effective += dt*(delayed-estimated_effective)/tau_fan_duty_step[0]
+            measured_theta = state[0]+rng.normal(0., np.deg2rad(noise_angle_deg))
 
-            # Execute the selected multi-step action one pulse at a time, using
-            # the same pending-action logic as the MPC prediction.
-            u_apply = int(np.clip(pending_action, -1, 1))
-            pending_action -= u_apply
- 
-        
-            # State update with applied quantized motor command
-            state_np = np.array([theta_w_curr, theta_w_dot, theta_m_curr], dtype=np.float64)
-            state_next = np.array(predict_dynamics_jax(jnp.array(state_np), jnp.array(float(u_apply))))
-            theta_w_curr, theta_w_dot, theta_m_curr = state_next
-    
-            # Apply fan delay in real sim loop using Python helper
-            U_delay = step_first_order_fan_python(tcurr, U_cmd_curr, U_delay, buffer_fan)
-    
-            # Lift
-            L = float(
-                fast_interp_jax(
-                    jnp.array(U_delay),
-                    jnp.array(theta_w_curr),
-                    U_grid_jax,
-                    theta_grid_jax,
-                    Lift_table_jax
-                )
-            )
-    
-            L_ref_current = float(L_ref_np(np.array([tcurr]))[0])
-            cost_L, cost_alpha, cost_U = cost_aero_jax(
-                jnp.array(L),
-                jnp.array(L_ref_current),
-                jnp.array(theta_w_curr),
-                jnp.array(U_delay),
-                track_separated_cost=True
-            )
-        
-            #### Increment
-            tcurr = round(tcurr + dt_control, 5)
-            k += 1
-
-    
-            cost_L_history.append(float(cost_L))
-            cost_alpha_history.append(float(cost_alpha))
-            cost_U_history.append(float(cost_U))
-    
-            # Log
-            theta_w_hist.append(theta_w_curr)
-            theta_w_dot_hist.append(theta_w_dot)
-            theta_m_hist.append(theta_m_curr)
-            u_hist.append([u_apply, U_cmd_curr])
-            t_hist.append(tcurr)
-            u_delay_list.append(U_delay)
-            L_list_log.append(L)
-
-    if MPC_ON:
-        # Warm start: shift by one control PAIR, not by one scalar
-        # u_guess[:-2] = u_seq[2:]
-        # u_guess[-2:] = u_seq[-2:]
-        shift = 2 * NB_ACT_APPLIED
-        u_guess[:-shift] = u_seq[shift:]
-        u_guess[-shift:] = u_seq[-shift:]
-print("--- %s seconds ---" % (time.time() - start_time))
-
-# Timing check for the simulated experimental-loop schedule.  Wall-clock MPC
-# duration is reported above, but it does not change the deterministic clock.
-if len(mpc_update_times) > 1:
-    update_intervals = np.diff(np.asarray(mpc_update_times))
-    if not np.allclose(update_intervals, dT_sc_control, atol=1e-10):
-        raise RuntimeError("MPC updates were not spaced by dT_sc_control")
-        
-#%% Plot and save parametric-study results
-# ============================================================
-from pathlib import Path
-import re
-
-
-# Set this to True to save the results.
-save_flag = True
-
-# Parent directory containing all parametric runs.
-folder_out = Path("./SIM_RESULTS/")
+        for key, value in list(run.items()):
+            if isinstance(value, list):
+                run[key] = np.asarray(value)
+        run['outcome'] = outcome
+        run['tracking_rmse'] = float(np.sqrt(np.mean((run['lift_true']-L_ref_np(run['time']))**2)))
+        skipped = dict(accepted=False, reason='twinning disabled' if not update_twin else outcome)
+        run['polar_report'], run['wing_report'] = skipped.copy(), skipped.copy()
+        if update_twin and outcome == 'completed':
+            # Fit measurements only. Truth is retained solely for diagnostic plots.
+            in_domain = np.abs(run['force_theta']) <= np.deg2rad(15)
+            polar, run['polar_report'] = fit_polar(run['force_theta'][in_domain],
+                run['force_duty'][in_domain], run['force_lift'][in_domain], polar)
+            wing, run['wing_report'] = fit_wing(run['time'], run['theta_measured'],
+                run['motor_t'], run['motor_event_angle'], wing, model_dt=dt, integration='semi_implicit')
+        run['twin_wing_after'], run['twin_polar_after'] = wing.copy(), polar.copy()
+        run['elapsed_seconds'] = time.perf_counter()-before
+        history['runs'].append(run)
+        history['wing_history'].append(wing.copy())
+        history['polar_history'].append(polar.copy())
+        history['polar_grid_rmse'].append(polar_error(polar))
+        if verbose:
+            print(f'Run {episode+1}/{repetitions}: tracking RMSE={run["tracking_rmse"]:.3f} gf; '
+                  f'polar: {run["polar_report"]["reason"]}; wing: {run["wing_report"]["reason"]}', flush=True)
+        if output is not None:
+            np.savez_compressed(output / f'run_{episode+1:03d}.npz',
+                                **{k: v for k, v in run.items() if isinstance(v, np.ndarray)})
+        if outcome != 'completed':
+            break
+    for key in ('wing_history', 'polar_history', 'polar_grid_rmse'):
+        history[key] = np.asarray(history[key])
+    if output is not None:
+        np.savez(output / 'twin_history.npz', wing=history['wing_history'], polar=history['polar_history'],
+                 plant_wing=plant_wing, polar_reference=polar_reference, polar_grid_rmse=history['polar_grid_rmse'])
+        summary = dict(config=history['config'], runs=[{
+            key: run[key] for key in ('outcome', 'tracking_rmse', 'polar_report', 'wing_report', 'elapsed_seconds')}
+            for run in history['runs']])
+        (output / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+    return history
 
 
-def parameter_to_string(value):
-    """
-    Convert a parameter into a short, filesystem-safe string.
-    """
-    if isinstance(value, (float, np.floating)):
-        return f"{float(value):.8g}"
-    return str(value)
+#%% RUN
 
 
-def safe_name(value):
-    """
-    Remove characters that may be problematic in directory names.
-    """
-    value = parameter_to_string(value)
-    return re.sub(r"[^A-Za-z0-9_.=-]+", "-", value)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--repetitions', type=int, default=35)
+parser.add_argument('--duration', type=float, default=Tf)
+parser.add_argument('--horizon', type=float, default=th)
+parser.add_argument('--max-iterations', type=int, default=maxiter)
+parser.add_argument('--noise-lift', type=float, default=10, help='force noise standard deviation [gf]')
+parser.add_argument('--noise-angle-deg', type=float, default=0.01)
+parser.add_argument('--seed', type=int, default=7)
+parser.add_argument('--no-twinning', action='store_true', help='keep the initial wrong twin fixed')
+parser.add_argument('--no-plot', action='store_true', help='save figures without opening windows')
+parser.add_argument('--output', type=Path, default=HERE / 'SIM_RESULTS' / ('twin_'+time.strftime('%Y%m%d_%H%M%S')))
+args = parser.parse_args()
+history = run_simulation(repetitions=args.repetitions, duration=args.duration, horizon=args.horizon,
+    max_iterations=args.max_iterations, noise_lift=args.noise_lift, noise_angle_deg=args.noise_angle_deg,
+    seed=args.seed, update_twin=not args.no_twinning, output=args.output, verbose=True)
 
 
-# Parameters identifying this simulation.
-run_parameters = {
-    "th": th,
-    "dT_sc_control": dT_sc_control,
-    "maxiter": maxiter,
-    "tol": tol,
-    "Q_SOLVER": Q_SOLVER,
-    "w_alpha": w_alpha,
-    "w_U": w_U,
-    "tau": tau_fan_duty_step[0]
-}
+#%% Plot
+def plot_results(history, output=None, show=True):
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.colors import LinearSegmentedColormap
 
-# Example directory:
-# th=1.5__dT_sc_control=0.2__maxiter=20__tol=0.001__
-# Q_SOLVER=lfbgs__w_alpha=0.05__w_U=0
-run_name = "__".join(
-    f"{key}={safe_name(value)}"
-    for key, value in run_parameters.items()
-)
-
-run_folder = folder_out / run_name
-plot_folder = run_folder / "plots"
-data_folder = run_folder / "data"
-
-if save_flag:
-    plot_folder.mkdir(parents=True, exist_ok=True)
-    data_folder.mkdir(parents=True, exist_ok=True)
-
-    # Save parameters in a human-readable text file.
-    with open(run_folder / "parameters.txt", "w", encoding="utf-8") as file:
-        for key, value in run_parameters.items():
-            file.write(f"{key} = {value}\n")
-
-
-# ------------------------------------------------------------
-# Prepare arrays
-# ------------------------------------------------------------
-t_hist = np.asarray(t_hist)
-theta_w_hist = np.asarray(theta_w_hist)
-theta_w_dot_hist = np.asarray(theta_w_dot_hist)
-theta_m_hist = np.asarray(theta_m_hist)
-u_hist = np.asarray(u_hist)
-L_list_log = np.asarray(L_list_log)
-u_delay_array = np.asarray(u_delay_list)
-
-cost_L_array = np.asarray(cost_L_history)
-cost_alpha_array = np.asarray(cost_alpha_history)
-cost_U_array = np.asarray(cost_U_history)
-
-iter_num_array = np.asarray(iter_num_list)
-cost_solver_array = np.asarray(cost_list)
-mpc_update_times_array = np.asarray(mpc_update_times)
-
-L_ref_history = np.asarray(L_ref_np(t_hist))
-tracking_error = L_ref_history - L_list_log
-theta_w_deg = np.rad2deg(theta_w_hist)
-theta_m_deg = np.rad2deg(theta_m_hist)
-
-# Associate each recorded optimizer iteration count with its actual MPC time.
-n_iteration_points = min(
-    len(mpc_update_times_array),
-    len(iter_num_array)
-)
-iteration_time = mpc_update_times_array[:n_iteration_points]
-iteration_values = iter_num_array[:n_iteration_points]
-
-
-# ------------------------------------------------------------
-# Figure 1: MPC tracking and control commands
-# ------------------------------------------------------------
-fig_tracking, axes = plt.subplots(
-    4, 1,
-    figsize=(10, 8),
-    sharex=True
-)
-
-axes[0].plot(t_hist, L_ref_history, label="L_ref")
-axes[0].plot(t_hist, L_list_log, label="L_meas")
-axes[0].set_ylabel("Lift (g)")
-axes[0].legend()
-axes[0].grid(True)
-
-axes[1].plot(t_hist, tracking_error)
-axes[1].set_ylabel("Tracking error (g)")
-axes[1].grid(True)
-
-axes[2].step(t_hist, u_hist[:, 0], where="post")
-axes[2].set_ylabel("u")
-axes[2].grid(True)
-
-axes[3].plot(t_hist, u_hist[:, 1])
-axes[3].set_ylabel("U")
-axes[3].set_xlabel("Time (s)")
-axes[3].grid(True)
-
-fig_tracking.tight_layout()
-
-if save_flag:
-    fig_tracking.savefig(
-        plot_folder / "01_tracking_and_controls.png",
-        dpi=300,
-        bbox_inches="tight"
+    fig, axes = plt.subplots(
+        3, 1, figsize=(10, 9),
+        sharex=True,
+        constrained_layout=True
     )
 
+    # ---------------------------------------------------------
+    # Run progression: early = light, late = dark
+    # ---------------------------------------------------------
+    n_runs = len(history['runs'])   
 
-# ------------------------------------------------------------
-# Figure 2: Individual cost terms
-# ------------------------------------------------------------
-fig_costs, axes = plt.subplots(
-    3, 1,
-    figsize=(7, 5),
-    sharex=True
-)
-
-axes[0].plot(t_hist, cost_L_array, label="Lift cost")
-axes[0].set_ylabel("L cost")
-axes[0].legend()
-axes[0].grid(True)
-
-axes[1].plot(t_hist, cost_alpha_array, label="Alpha cost")
-axes[1].set_ylabel("Alpha cost")
-axes[1].grid(True)
-
-axes[2].plot(t_hist, cost_U_array, label="Duty cost")
-axes[2].set_ylabel("U cost")
-axes[2].set_xlabel("Time (s)")
-axes[2].grid(True)
-
-fig_costs.tight_layout()
-
-if save_flag:
-    fig_costs.savefig(
-        plot_folder / "02_cost_terms.png",
-        dpi=300,
-        bbox_inches="tight"
+    base_cmap = plt.cm.Blues
+    run_cmap = LinearSegmentedColormap.from_list(
+        "run_progression",
+        base_cmap(np.linspace(0.25, 0.95, 256))
     )
 
+    run_colors = [
+        run_cmap(i / max(n_runs - 1, 1))
+        for i in range(n_runs)
+    ]
 
-# ------------------------------------------------------------
-# Figure 3: Solver iterations
-# ------------------------------------------------------------
-fig_iterations, ax = plt.subplots(figsize=(7, 4))
+    # ---------------------------------------------------------
+    # Experiment results
+    # ---------------------------------------------------------
+    for i, run in enumerate(history['runs']):
+        color = run_colors[i]
 
-ax.plot(
-    iteration_time,
-    iteration_values,
-    marker=".",
-    linestyle="-"
-)
-ax.set_ylabel("MPC iterations")
-ax.set_xlabel("Time (s)")
-ax.grid(True)
-
-fig_iterations.tight_layout()
-
-if save_flag:
-    fig_iterations.savefig(
-        plot_folder / "03_solver_iterations.png",
-        dpi=300,
-        bbox_inches="tight"
-    )
-
-
-# ------------------------------------------------------------
-# Figure 4: Wing angle
-# ------------------------------------------------------------
-fig_angle, ax = plt.subplots(figsize=(7, 4))
-
-ax.plot(t_hist, theta_w_deg)
-ax.set_ylabel(r"$\alpha_w$ (deg)")
-ax.set_xlabel("Time (s)")
-ax.grid(True)
-
-fig_angle.tight_layout()
-
-if save_flag:
-    fig_angle.savefig(
-        plot_folder / "04_wing_angle.png",
-        dpi=300,
-        bbox_inches="tight"
-    )
-
-
-# ------------------------------------------------------------
-# Figure 5: Commanded and delayed fan duty
-# ------------------------------------------------------------
-fig_fan, ax = plt.subplots(figsize=(7, 4))
-
-ax.plot(t_hist, u_hist[:, 1], label="Commanded duty")
-ax.plot(t_hist, u_delay_array, label="Delayed duty")
-ax.set_xlabel("Time (s)")
-ax.set_ylabel("Duty (%)")
-ax.legend()
-ax.grid(True)
-
-fig_fan.tight_layout()
-
-if save_flag:
-    fig_fan.savefig(
-        plot_folder / "05_fan_delay.png",
-        dpi=300,
-        bbox_inches="tight"
-    )
-
-
-# ------------------------------------------------------------
-# Save all data used in the plots as separate .npy files
-# ------------------------------------------------------------
-if save_flag:
-    arrays_to_save = {
-        # Common time and state data
-        "time": t_hist,
-        "lift_reference": L_ref_history,
-        "lift_measured": L_list_log,
-        "tracking_error": tracking_error,
-
-        # Applied controls
-        "motor_control": u_hist[:, 0],
-        "fan_duty_command": u_hist[:, 1],
-        "fan_duty_delayed": u_delay_array,
-
-        # Cost components
-        "cost_lift": cost_L_array,
-        "cost_alpha": cost_alpha_array,
-        "cost_fan_duty": cost_U_array,
-
-        # Solver information
-        "mpc_update_time": mpc_update_times_array,
-        "solver_iteration_time": iteration_time,
-        "solver_iterations": iteration_values,
-        "solver_final_cost": cost_solver_array,
-
-        # Mechanical states
-        "theta_w_deg": theta_w_deg,
-        "theta_w_dot": theta_w_dot_hist,
-        "theta_m_deg": theta_m_deg,
-    }
-
-    for filename, array in arrays_to_save.items():
-        np.save(
-            data_folder / f"{filename}.npy",
-            np.asarray(array)
+        axes[0].plot(
+            run['time'],
+            run['lift_true'],
+            color=color,
+            label=f'Run {i+1}',
+            linewidth=1.8,
         )
 
-    print(f"Results saved in:\n{run_folder.resolve()}")
+        axes[1].plot(
+            run['time'],
+            np.rad2deg(run['theta_true']),
+            color=color,
+            linewidth=1.8,
+        )
+
+        axes[2].plot(
+            run['time'],
+            run['effective_duty'],
+            color=color,
+            linewidth=1.8,
+        )
+
+    # Reference
+    times = history['runs'][0]['time']
+    axes[0].plot(
+        times,
+        L_ref_np(times),
+        'k--',
+        linewidth=2,
+        label='Reference'
+    )
+
+    for axis, label in zip(
+        axes,
+        ('Lift [gf]',
+         'Wing pitch [deg]',
+         'Effective fan duty [%]')
+    ):
+        axis.set_ylabel(label)
+        axis.grid(True, alpha=.3)
+
+    axes[0].legend(ncol=3)
+    axes[-1].set_xlabel('Time in experiment [s]')
+
+    fig.suptitle(
+        'Fixed simulated plant; MPC twin updated between experiments'
+    )
+
+    # ---------------------------------------------------------
+    # Learning plots
+    # ---------------------------------------------------------
+    learning, ax = plt.subplots(
+        1, 4,
+        figsize=(13, 4),
+        constrained_layout=True
+    )
+
+    for i, name in enumerate(('a0', 'a1', 'b0', 'b1')):
+        ax[0].plot(
+            history['wing_history'][:, i] /
+            history['plant_wing'][i],
+            'o-',
+            label=name
+        )
+
+    ax[0].axhline(
+        1.,
+        color='k',
+        ls='--',
+        label='Plant'
+    )
+
+    ax[0].set_ylabel(
+        'Twin coefficient / plant coefficient'
+    )
+    ax[0].legend()
+
+    ax[1].plot(
+        history['polar_grid_rmse'],
+        'o-'
+    )
+    ax[1].set_ylabel(
+        'Polar RMSE over calibration grid [gf]'
+    )
+
+    ax[2].plot(
+        np.arange(1, len(history['runs']) + 1),
+        [r['tracking_rmse'] for r in history['runs']],
+        'o-'
+    )
+    ax[2].set_ylabel('Tracking RMSE [gf]')
+
+    for i, name in enumerate(
+        ('c0', 'c1', 'c2', 'c3', 'c4', 'c5')
+    ):
+        ax[3].plot(
+            history['polar_history'][:, i],
+            'o-',
+            label=name
+        )
+
+    for panel in ax:
+        panel.set_xlabel(
+            'Completed experiment (0 = initial twin)'
+        )
+        panel.grid(True, alpha=.3)
+
+    # ---------------------------------------------------------
+    # Save / show
+    # ---------------------------------------------------------
+    if output is not None:
+        fig.savefig(
+            Path(output) / 'lift_tracking.png',
+            dpi=150
+        )
+        learning.savefig(
+            Path(output) / 'twin_learning.png',
+            dpi=150
+        )
+
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+        plt.close(learning)
+plot_results(history, args.output, show=not args.no_plot)
+print(f'Saved simulation and identification results to {args.output}')
 
 
+#### Twin
+import matplotlib.pyplot as plt
+
+alpha_deg = np.linspace(-15, 15, 100)
+alpha_rad = jnp.asarray(np.deg2rad(alpha_deg))
+
+# Exact polar table used by this simulation.
+with np.load(Path(args.output) / "plant.npz") as plant:
+    duty_grid = jnp.asarray(plant["duty_grid"])
+    angle_grid = jnp.asarray(plant["angle_grid"])
+    lift_table = jnp.asarray(plant["lift_table"])
+
+twin_coeff_0 = jnp.asarray(history["runs"][0]["twin_polar_before"])
+twin_coeff_last = jnp.asarray(history["runs"][-1]["twin_polar_before"])
+# For the final fitted twin instead:
+# twin_coeff = jnp.asarray(history["polar_history"][-1])
+
+fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+
+for duty, color in zip([30, 40, 50], ["tab:blue", "tab:orange", "tab:green"]):
+    lift_plant = jax.vmap(
+        lambda angle: fast_interp_jax(
+            duty, angle, duty_grid, angle_grid, lift_table
+        )
+    )(alpha_rad)
+
+    lift_twin_0 = jax.vmap(
+        lambda angle: twin_lift_jax(duty, angle, twin_coeff_0)
+    )(alpha_rad)
+    
+    lift_twin_last = jax.vmap(
+        lambda angle: twin_lift_jax(duty, angle, twin_coeff_last)
+    )(alpha_rad)
+
+    ax.plot(alpha_deg, np.asarray(lift_plant), color=color,
+            linestyle="-", label=f"Plant — {duty}%")
+    ax.plot(alpha_deg, np.asarray(lift_twin_0), color=color,
+            linestyle="--", label=f"Twin first it — {duty}%")
+    ax.plot(alpha_deg, np.asarray(lift_twin_last), color=color,
+            linestyle="-.", label=f"Twin last it — {duty}%")
+
+ax.set(xlabel="Angle of attack [deg]", ylabel="Lift [gf]",
+       xlim=(-15, 15), title="Plant and MPC twin lift polars")
+ax.grid(True, alpha=0.3)
+for i, run in enumerate(history["runs"]):
+    ax.scatter(
+        np.rad2deg(run["force_theta"]),
+        run["force_lift"],
+        color="0.25",
+        s=10,
+        alpha=0.12,
+        edgecolors="none",
+        zorder=3,
+        label="Measured lift — all runs" if i == 0 else None,
+    )
+
+ax.legend(ncol=2)
+# fig.savefig(Path(args.output) / "polar_comparison.png", dpi=150)
+# if not args.no_plot:
+#     plt.show()
+# else:
+#     plt.close(fig)
+
+#### Noise in true lift
+lift_true_last = history['runs'][-1]['lift_true']
+lift_meas_last = history['runs'][-1]['lift_measured']
+times = history['runs'][-1]['time']
+
+fig, ax = plt.subplots(figsize=(9, 5))
+
+ax.plot(times,
+    lift_true_last,
+    linewidth=2.2,
+    label='True lift'
+)
+ax.plot(times,
+    lift_meas_last,
+    linewidth=1.8,
+    linestyle='--',
+    label='Measured lift'
+)
+
+
+ax.plot(times, L_ref_np(times), 'k--', label='Reference')
+
+ax.set_title('True vs. Measured Lift', fontsize=14, fontweight='bold')
+ax.set_xlabel('Sample')
+ax.set_ylabel('Lift')
+
+ax.grid(True, alpha=0.25)
+ax.legend(frameon=False)
+
+# Remove unnecessary borders
+ax.spines['top'].set_visible(False)
+ax.spines['right'].set_visible(False)
+
+fig.tight_layout()
 plt.show()
 
-#%% Optional timing / experiment code kept from original
-# ============================================================
-# You can keep the rest of your experimental comparison section below if needed.
-# I left it out of the hot-path rewrite because it does not affect MPC speed.

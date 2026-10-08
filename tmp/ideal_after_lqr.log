@@ -1,0 +1,5 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+Lift MPC: 672 steps in 12.97 s; x=15.00 m, h=8.72 m; outcome=finished.
+IDEAL_REGRESSION finished [15.000814    8.723972    3.2825828  -0.15161468]

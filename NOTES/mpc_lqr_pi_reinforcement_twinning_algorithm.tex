@@ -1,0 +1,367 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=22mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\newcommand{\tp}{\bm{\theta}_{\pi}}
+\newcommand{\tpi}[1]{\bm{\theta}_{\pi,#1}}
+\newcommand{\tm}{\bm{\theta}_{p}}
+\newcommand{\real}{\bullet}
+\newcommand{\twin}{\circ}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\GP}{\mathcal{GP}}
+\newcommand{\clip}{\operatorname{clip}}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\title{MPC--LQR--PI with Reinforcement Twinning\\[3pt]
+\large A simplified algorithm for learning controller weights}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+The fast controller keeps the existing cascade
+\[
+ \text{trajectory MPC}\ \longrightarrow\ L_k^{\mathrm{ref}}
+ \ \longrightarrow\ \text{force PI}\ \longrightarrow\ \alpha_k^{c}
+ \ \longrightarrow\ \text{mechanical LQR}\ \longrightarrow\ p_k.
+\]
+A slower learning agent chooses the LQR weights and PI gains from measured
+closed-loop performance. An imperfect digital twin guides this search through
+a calibrated return prediction; the same control records refine the twin.
+There is one deployed controller and one policy-search agent. No additional
+neural actor is needed.
+
+\section*{1. Controller family and learnable parameters}
+
+Let $k$ index fast control samples, $n$ index physical evaluations, and $m$
+index accepted twin updates. In the current launcher,
+\path{run_gliding_mpc_lift_lqr.py}, the fast step is $\Delta t=0.005\,$s,
+MPC replans every $0.05\,$s, its prediction lift blocks are spaced by
+$0.2\,$s, and its horizon is $1.5\,$s. The fan duty is fixed at $40\%$.
+The scalar action is an applied motor pulse $p_k\in\{-1,0,1\}$.
+
+With measured lift $L_k$, define the normalized force error and a candidate
+integral update by
+\begin{equation}
+ e_k=\frac{L_k-L_k^{\mathrm{ref}}}{L_s},\qquad
+ I_{k+1}^{\mathrm{try}}=\clip(I_k+\Delta t\,e_k,-I_{\max},I_{\max}).
+ \label{eq:pi-error}
+\end{equation}
+The nominal polar supplies the feedforward angle
+$\alpha_{\mathrm{ff}}(L_k^{\mathrm{ref}})$. The PI and mechanical feedback are
+\begin{align}
+ \alpha_k^c&=\clip\!\left(
+ \alpha_{\mathrm{ff}}(L_k^{\mathrm{ref}})-k_Pe_k-k_I I_{k+1},
+ -\alpha_{m,\max},\alpha_{m,\max}\right),\label{eq:pi}\\
+ \bm{\xi}_k&=\begin{bmatrix}
+ (\alpha_k-\alpha_k^c)/s_\alpha\\
+ \dot\alpha_k/s_{\dot\alpha}\\
+ (\widehat\alpha_{m,k}-\alpha_k^c)/s_m
+ \end{bmatrix},\qquad
+ p_k=\mathcal L\!\left(-K(\tp)\bm{\xi}_k\right).
+ \label{eq:feedback}
+\end{align}
+Here $I_{k+1}=I_{k+1}^{\mathrm{try}}$ unless the update worsens trim or
+actuator saturation, in which case $I_{k+1}=I_k$ and the command is
+recomputed. The operator $\mathcal L$ reproduces integer rounding, the
+pulse budget, motor-angle limits, and rejection of outward pulses at the
+wing-angle limit. Update
+$\widehat\alpha_{m,k+1}=\widehat\alpha_{m,k}+p_k\Delta\alpha_m$ using the
+\emph{applied} pulse. Keep this anti-windup and limiting logic in both the
+plant controller and virtual evaluations.
+
+An economical parameterization matching the current design is
+\begin{align}
+ \tp&=(q_L,q_{\dot\alpha},q_m,k_P,k_I)\in\Theta_\pi,\label{eq:theta}\\
+ Q(\tp)&=q_L C_{L,0}^{\mathsf T}C_{L,0}
+       +\operatorname{diag}(0,q_{\dot\alpha},q_m),\qquad R=r_0>0,\\
+ K(\tp)&=\operatorname{dlqr}(A_0,B_0,Q(\tp),r_0).
+ \label{eq:lqr}
+\end{align}
+$A_0,B_0$ describe the normalized nominal wing/pulse dynamics, and $C_{L,0}$
+is their nominal normalized lift-output row. The operator
+$\operatorname{dlqr}$ solves the discrete Riccati equation for its stabilizing
+feedback gain. Set $r_0=0.25$ to retain the current pulse-effort scale.
+Fixing $R$ removes the common-scale ambiguity of $(Q,R)$; fixing the separate
+wing-angle penalty to zero avoids its redundancy with $q_L$ at one trim.
+The current baseline is
+$(q_L,q_{\dot\alpha},q_m)=(10,0.05,0.05)$, with
+$k_P=4\pi/180$ radians per normalized error and
+$k_I=8\pi/180$ radians per normalized error-second.
+
+\textbf{What is model-free?}
+The search learns $\tp$ from physical returns without differentiating the
+physical dynamics. Literal LQR synthesis still needs an approximate
+$A_0,B_0,C_{L,0}$; these need not equal the true system. If even a usable
+nominal wing model is unavailable, use the same algorithm with
+$\tp=(K_1,K_2,K_3,k_P,k_I)$ and learn the feedback coefficients directly.
+This gives a learned linear feedback law of the same structure, without
+claiming LQR optimality. Its feedback coefficients need not all be positive.
+MPC and any retained polar feedforward remain model-based.
+
+\textbf{Keep a fixed policy family during one tuning campaign.}
+Freeze the LQR synthesis model, state/error scales, feedforward map, and
+MPC prediction model and settings. The adaptive prediction twin is a separate
+object. Thus a given $\tp$ always denotes the same complete controller,
+$\pi_{\tp}$, even when $\tm$ changes. If a newly identified model is later
+adopted for LQR synthesis or MPC planning, begin a new return archive for
+that controller family; retain the old trajectories for identification.
+
+\section*{2. Fixed performance score and virtual evaluations}
+
+Choose the admissible box $\Theta_\pi$ before learning, including the baseline,
+and keep $\tp$ fixed throughout each evaluation of $N$ fast samples.
+For positive weights/gains, normalize their logarithms to $[0,1]$ for the
+search. A zero PI gain or a signed direct-feedback coefficient can instead
+use a linear coordinate. The box is
+independent of the twin optimum and its sensitivities.
+
+Use a fixed external stage cost, for example
+\begin{equation}
+ \ell_k=c_h\!\left(\frac{h_k-h_{\mathrm{ref}}(X_k)}{h_s}\right)^2
+       +c_L e_k^2
+       +c_\omega\!\left(\frac{\dot\alpha_k}{\omega_s}\right)^2
+       +c_u p_k^2+c_v\,v_k,
+ \label{eq:score}
+\end{equation}
+where $v_k\geq0$ measures realized flight-envelope or obstacle violations.
+All $c_j$, scales, reference rules, discount $\gamma\in(0,1]$, horizon, and
+any early-termination scoring rule are declared once. Apply the same terminal
+penalty and padding rule in physical and virtual evaluations so all returns
+have the same convention. In particular, the
+learned LQR weights do \emph{not} change this evaluation cost. Define
+\begin{equation}
+ R_\real(\tp)=\E\!\left[-\sum_{k=0}^{N-1}\gamma^k\Delta t\,\ell_k\right],
+ \qquad Y_i=R_\real(\tpi{i})+\varepsilon_i.
+ \label{eq:return}
+\end{equation}
+The expectation uses a fixed distribution of initial conditions, wind, and
+sensor noise. One physical evaluation gives one noisy score $Y_i$.
+For continuous operation, use comparable windows and include differing
+initial conditions in a contextual surrogate; otherwise a surrogate of
+$\tp$ alone confounds controller changes with changing conditions.
+
+Let $s=(X,h,v_X,v_h,\alpha,\dot\alpha,\alpha_m)$ denote the physical state,
+augmented if other actuator states are needed. The prediction twin is
+\begin{equation}
+ s_{\twin,k+1}=F_\twin(s_{\twin,k},z_k,p_k;\tm),\qquad
+ o_{\twin,k}=h_\twin(s_{\twin,k},z_k;\tm),
+ \label{eq:twin}
+\end{equation}
+with wind/input $z_k$ and observations $o_k$, including the force feedback.
+Examples of $\tm$ are wing damping, natural frequency, actuator response,
+and selected polar coefficients. Identify only a small physically admissible
+set of uncertain parameters.
+
+Build a fixed scoring bank
+$\mathcal C^+=\{(\widehat s_0^{(j)},\chi_0^{(j)},z_{0:N-1}^{(j)},
+\varepsilon_{0:N-1}^{(j)})\}_{j=1}^{J}$ from representative initial states,
+controller memory, disturbances, and optional sensor-noise realizations.
+The memory $\chi$ includes $I$, the motor-angle estimate, held lift reference,
+previous nominal trim, previous realized lift, MPC clock phase, and warm start.
+Keep the bank unchanged within
+the campaign. For each candidate, run the \emph{entire closed loop}:
+MPC replans from simulated observations, PI/LQR generates pulses, and the
+twin advances the wing and flight states under those applied pulses. Then
+\begin{equation}
+ R_\twin^{(m)}(\tp)=
+ -\frac1J\sum_{j=1}^{J}\sum_{k=0}^{N-1}
+       \gamma^k\Delta t\,\ell_{\twin,k}^{(j)}(\tp;\tm^{(m)}).
+ \label{eq:virtual-return}
+\end{equation}
+This is a closed-loop evaluation return, not the optimal cost reported by a
+single MPC solve. The current ideal-lift MPC predictor omits PI and wing
+dynamics and therefore cannot, by itself, distinguish these inner-loop
+weights. It can remain the fixed planner, but the scoring twin must include
+the full cascade. Wind scenarios affect the simulated plant and its feedback;
+no wind-preview capability is assumed for the existing planner.
+
+\section*{3. Twin-calibrated model-free policy search}
+
+Store measured scores in
+$\mathcal D_\pi=\{(\tpi{i},Y_i)\}_{i=1}^{n}$. Following the supplied RSPA
+construction, model the expected physical return as
+\begin{equation}
+ Y_i=a_m+b_mR_\twin^{(m)}(\tpi{i})+\delta_m(\tpi{i})+\varepsilon_i,
+ \qquad \delta_m\sim\GP(0,k_\delta).
+ \label{eq:surrogate}
+\end{equation}
+Use, for example, a Mat\'ern-$5/2$ kernel on the normalized policy coordinates.
+The affine coefficients and GP discrepancy are fitted using \emph{measured}
+scores. The slope $b_m$ is unconstrained: data may attenuate or reverse the
+twin trend. The GP is the model-free component, learning the remaining
+return discrepancy directly from interaction. This calibration is on the
+return scale; it is not a convex blend of two actuator commands.
+
+For completeness, with kernel hyperparameters fixed during a fit, put
+\begin{align*}
+ \bm\phi(\tp)&=[1,R_\twin^{(m)}(\tp)]^{\mathsf T},
+ &H_{i,:}&=\bm\phi(\tpi{i})^{\mathsf T},\\
+ V&=K_\delta+\sigma_\varepsilon^2\mathbf I,
+ &\bm k(\tp)_i&=k_\delta(\tpi{i},\tp),
+ \qquad (K_\delta)_{ij}=k_\delta(\tpi{i},\tpi{j}).
+\end{align*}
+With $\bm y=(Y_1,\ldots,Y_n)^{\mathsf T}$, generalized least squares and
+universal kriging give
+\begin{align}
+ \widehat{\bm\beta}_m
+   &= (H^{\mathsf T}V^{-1}H)^{-1}H^{\mathsf T}V^{-1}\bm y,
+   \qquad \bm\beta_m=(a_m,b_m)^{\mathsf T},\\
+ \mu_m(\tp)
+   &=\bm\phi(\tp)^{\mathsf T}\widehat{\bm\beta}_m
+       +\bm k(\tp)^{\mathsf T}V^{-1}(\bm y-H\widehat{\bm\beta}_m),\\
+ s_m^2(\tp)
+   &=k_\delta(\tp,\tp)-\bm k(\tp)^{\mathsf T}V^{-1}\bm k(\tp)
+       +\bm v(\tp)^{\mathsf T}(H^{\mathsf T}V^{-1}H)^{-1}\bm v(\tp),\\
+ \bm v(\tp)&=\bm\phi(\tp)-H^{\mathsf T}V^{-1}\bm k(\tp).
+ \label{eq:posterior}
+\end{align}
+The final variance term retains uncertainty in the affine calibration.
+Fit kernel/noise hyperparameters from the physical archive and use numerical
+factorizations rather than explicit matrix inverses. If the twin-return
+column is constant or calibration is ill-conditioned, use a constant-trend
+GP on physical returns until the affine trend can be estimated. These
+uncertainties are conditional on fitted hyperparameters and the current
+twin; they do not propagate a full dynamics-parameter posterior.
+
+Select the next evaluation using expected improvement:
+\begin{align}
+ R_\star&=\max_{i\leq n}\mu_m(\tpi{i}),\qquad
+ D(\tp)=\mu_m(\tp)-R_\star-\xi,\\
+ \operatorname{EI}(\tp)&=
+ D(\tp)\Phi\!\left(\frac{D(\tp)}{s_m(\tp)}\right)
+ +s_m(\tp)\varphi\!\left(\frac{D(\tp)}{s_m(\tp)}\right),\\
+ \tpi{n+1}&\in\argmax_{\tp\in\Theta_\pi}\operatorname{EI}(\tp).
+ \label{eq:acquisition}
+\end{align}
+Here $\xi\geq0$ is an exploration margin and $\Phi,\varphi$ are the standard
+normal distribution and density; at $s_m=0$ take
+$\operatorname{EI}=\max(0,D)$. A finite space-filling pool spanning the
+\emph{full prescribed box} is sufficient for an approximate maximization.
+Reject numerically invalid Riccati designs and retain the existing
+controller limits. No twin-centred proposal region, twin-optimum synthesis,
+or twin-derived sensitivity scaling is used.
+
+\section*{4. Passive twin identification from ordinary control records}
+
+Each evaluation also enters a trajectory buffer $\mathcal B$. Record the
+observations, measured disturbances, \emph{applied} pulses, lift references,
+initial controller memory, saturation flags, and a short pre-evaluation
+synchronization window. Reconstruct the initial physical state using direct
+measurements or an observer:
+\begin{equation}
+ \widehat s_{0}^{(i)}=\Psi(\mathcal W_-^{(i)};\tm^{(m)}).
+\end{equation}
+For a candidate $\tm$, replay each training record with its actual inputs:
+\begin{equation}
+ \widehat s_{k+1}^{(i)}(\tm)
+ =F_\twin(\widehat s_k^{(i)}(\tm),z_k^{(i)},p_k^{(i)};\tm).
+ \label{eq:replay}
+\end{equation}
+Hold $\widehat s_0^{(i)}$ fixed while comparing candidate parameters, and
+switch measurement correction off after the replay branch. Replaying the
+recorded pulses makes this an identification problem; generating new pulses
+from a candidate controller would instead be a counterfactual evaluation.
+
+At a scheduled update, solve a bounded regularized least-squares problem:
+\begin{align}
+ \tm^{\mathrm{cand}}&\in\argmin_{\tm\in\Theta_p}J_{\mathrm{id}}(\tm),\\
+ J_{\mathrm{id}}(\tm)&=
+ \frac{1}{|\mathcal B_{\mathrm{tr}}|N}
+ \sum_{i\in\mathcal B_{\mathrm{tr}}}\sum_{k=1}^{N}
+ \left\|o_{\mathrm{id},k}^{(i)}-
+ h_{\mathrm{id}}(\widehat s_k^{(i)}(\tm),z_k^{(i)};\tm)\right\|_W^2
+ +\lambda_p\left\|\overline{\tm}-\overline{\tm}^{(m)}\right\|^2.
+ \label{eq:identification}
+\end{align}
+$W$ weights the chosen measurement channels, and $\overline{\tm}$ denotes
+parameters normalized by their admissible ranges. Use only channels that
+depend on the uncertain parameters. Accept the candidate if its free-replay
+prediction loss improves on separate validation records, evaluated from
+the same fixed initial states; otherwise keep the previous twin. A simple
+bounded optimizer is enough. The manuscript's additional return-consistency
+loss and global--local identification search are omitted.
+
+After an accepted update, resynchronize replay states, recompute
+$R_\twin^{(m+1)}(\tpi{i})$ for \emph{every} archived policy on the unchanged
+$\mathcal C^+$, and refit the calibration and discrepancy GP. Keep all
+measured scores $Y_i$ unchanged. Ordinary performance trajectories are the
+only identification data; no Fisher-information evaluation or dedicated
+excitation policy is introduced. Such trajectories need not identify every
+parameter, so regularize or freeze unsupported directions.
+
+\clearpage
+\section*{5. Complete simplified algorithm}
+
+\textbf{Inputs:} baseline $\tpi{0}$, fixed controller-design objects,
+admissible sets $\Theta_\pi,\Theta_p$, initial prediction twin $\tm^{(0)}$,
+fixed performance score, scenario bank $\mathcal C^+$, initial-design size
+$n_0$, evaluation budget $M$, and identification interval $U$.
+
+\begin{enumerate}
+ \setlength{\itemsep}{4pt}
+ \item \textbf{Initialize.} Set $m=0$ and
+ $\mathcal B=\mathcal D_\pi=\varnothing$. Fix the evaluation initial-state
+ and disturbance distribution. Initialize the scoring bank, including
+ controller memory. Deploy $n_0$ admissible initial settings, including the
+ baseline, and store their full records in $\mathcal B$ and scores in
+ $\mathcal D_\pi$.
+
+ \item \textbf{Fit the performance agent.} Compute the current twin returns
+ of all archived settings on $\mathcal C^+$. Fit the affine-twin-plus-GP
+ model~\eqref{eq:surrogate}, or its constant-trend fallback.
+
+ \item \textbf{Select controller weights.} Maximize
+ \eqref{eq:acquisition} over the full admissible box, approximately using a
+ candidate pool. Compute $K(\tp)$ from the frozen design model and assign
+ the candidate PI gains. In the direct-gain variant, assign $K$ itself.
+
+ \item \textbf{Deploy and record.} Run the existing MPC--PI--LQR cascade
+ for one evaluation with fixed $\tp$. Append its applied-action trajectory
+ to $\mathcal B$ and its measured score to $\mathcal D_\pi$. Initialize
+ controller memory consistently with the scoring protocol. For continuous
+ windows, carry the integrator and use a bumpless transfer when gains change.
+
+ \item \textbf{Update the twin when due.} Every $U$ evaluations, synchronize
+ a bounded subset of $\mathcal B$ and split it into training and validation
+ records. Perform free replay,
+ and minimize \eqref{eq:identification}. If validation accepts the candidate,
+ set $\tm^{(m+1)}=\tm^{\mathrm{cand}}$, increment $m$, and resynchronize.
+ Refresh every archived virtual score after this accepted update.
+
+ \item \textbf{Repeat.} Refit the return surrogate after every physical
+ evaluation and repeat steps 3--5 until the budget $M$ is exhausted.
+
+ \item \textbf{Return a tested policy.} Among previously deployed settings,
+ set $\widehat\tp=\tpi{i_\star}$, with
+ $i_\star\in\argmax_{i\leq M}\mu_m(\tpi{i})$.
+ Confirm its performance against the baseline with repeated held-out
+ evaluations; retain the baseline if the improvement is not supported.
+ Report $\widehat\tp$, its compiled gain $K$, the fixed design-model version,
+ and the final prediction twin.
+\end{enumerate}
+
+The result is a low-dimensional controller-tuning agent informed by an
+adaptive twin. Gains change on the evaluation timescale; MPC and feedback
+retain their existing fast rates. The limits and retained baseline support
+deployment, but nominal MPC feasibility and nominal LQR poles alone do not
+prove stability or flight-envelope satisfaction for the unknown plant.
+
+\smallskip
+\small
+\textbf{Source and scope.} Adapted from the supplied manuscript by M.~A.
+Mendez et al., \emph{Reinforcement Twinning via Twin-Calibrated Bayesian
+Policy Search and Replay-Driven Identification}, especially its return
+definitions, calibrated surrogate, acquisition, and free-replay protocol
+(Sections 2(b), 3(c), 3(e), and 3(f)). The Fisher-based information episodes
+and the proposal restriction of its equation (3.8) are excluded.
+The controller mapping follows
+\path{CODE/SIMULATION/run_gliding_mpc_lift_lqr.py},
+\path{lift_lqr.py}, and \path{run_gust_rejection.py}.
+
+\end{document}

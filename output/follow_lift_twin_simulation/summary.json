@@ -1,0 +1,166 @@
+{
+  "config": {
+    "repetitions": 5,
+    "duration": 15.0,
+    "dt": 0.005,
+    "control_interval": 0.2,
+    "force_interval": 0.01,
+    "horizon": 1.5,
+    "max_iterations": 20,
+    "noise_lift_gf": 0.2,
+    "noise_angle_deg": 0.01,
+    "seed": 7,
+    "update_twin": true,
+    "fan_tau": 2.6,
+    "fan_dead_time": 0.0,
+    "force_units": "gram-force",
+    "wing_order": [
+      "a0",
+      "a1",
+      "b0",
+      "b1"
+    ]
+  },
+  "runs": [
+    {
+      "outcome": "completed",
+      "tracking_rmse": 10.029421394715774,
+      "polar_report": {
+        "accepted": true,
+        "reason": "validated lift update",
+        "n_samples": 1501,
+        "n_train": 1125,
+        "condition": 170.73370184815613,
+        "validation_rmse_before": 3.9584523417117508,
+        "validation_rmse_after": 3.033769731258826,
+        "blend": 0.25
+      },
+      "wing_report": {
+        "accepted": true,
+        "reason": "validated wing update",
+        "integration": "semi_implicit",
+        "n_samples": 3001,
+        "n_train": 2250,
+        "condition": 820.9683736779062,
+        "validation_rmse_before": 0.006468476916452804,
+        "validation_rmse_after": 0.004696701097804889,
+        "blend": 0.25,
+        "theta_trim_rad": 2.1470226392533745e-07,
+        "initial_rate_rad_s": 1.1232141315834756
+      },
+      "elapsed_seconds": 6.248439899994992
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 7.7274952512911765,
+      "polar_report": {
+        "accepted": true,
+        "reason": "validated lift update",
+        "n_samples": 1501,
+        "n_train": 1125,
+        "condition": 158.94801533178278,
+        "validation_rmse_before": 3.072665228069093,
+        "validation_rmse_after": 2.1535030925345526,
+        "blend": 0.25
+      },
+      "wing_report": {
+        "accepted": true,
+        "reason": "validated wing update",
+        "integration": "semi_implicit",
+        "n_samples": 3001,
+        "n_train": 2250,
+        "condition": 1037.8819124431616,
+        "validation_rmse_before": 0.006582846443336398,
+        "validation_rmse_after": 0.004866446885410115,
+        "blend": 0.25,
+        "theta_trim_rad": 0.00035842620873545027,
+        "initial_rate_rad_s": 0.5628382405309368
+      },
+      "elapsed_seconds": 2.5375757000001613
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 5.429315689053195,
+      "polar_report": {
+        "accepted": true,
+        "reason": "validated lift update",
+        "n_samples": 1501,
+        "n_train": 1125,
+        "condition": 165.24529191953062,
+        "validation_rmse_before": 2.2114360028448385,
+        "validation_rmse_after": 1.5470721634777864,
+        "blend": 0.25
+      },
+      "wing_report": {
+        "accepted": true,
+        "reason": "validated wing update",
+        "integration": "semi_implicit",
+        "n_samples": 3001,
+        "n_train": 2250,
+        "condition": 1096.4748884546723,
+        "validation_rmse_before": 0.00580317693713827,
+        "validation_rmse_after": 0.004345842875343386,
+        "blend": 0.25,
+        "theta_trim_rad": 0.0005157659105451205,
+        "initial_rate_rad_s": 0.24719459345859537
+      },
+      "elapsed_seconds": 2.737454499991145
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 4.093648581140907,
+      "polar_report": {
+        "accepted": true,
+        "reason": "validated lift update",
+        "n_samples": 1501,
+        "n_train": 1125,
+        "condition": 161.69202269304006,
+        "validation_rmse_before": 1.6798491033749223,
+        "validation_rmse_after": 1.2583176710979453,
+        "blend": 0.25
+      },
+      "wing_report": {
+        "accepted": true,
+        "reason": "validated wing update",
+        "integration": "semi_implicit",
+        "n_samples": 3001,
+        "n_train": 2250,
+        "condition": 1274.6063947418845,
+        "validation_rmse_before": 0.00444309048532578,
+        "validation_rmse_after": 0.003252978696947832,
+        "blend": 0.25,
+        "theta_trim_rad": -0.00022412281536778132,
+        "initial_rate_rad_s": 0.18599340041310583
+      },
+      "elapsed_seconds": 2.572207699995488
+    },
+    {
+      "outcome": "completed",
+      "tracking_rmse": 3.1204204344115993,
+      "polar_report": {
+        "accepted": true,
+        "reason": "validated lift update",
+        "n_samples": 1501,
+        "n_train": 1125,
+        "condition": 183.5293581636442,
+        "validation_rmse_before": 1.4466316139261541,
+        "validation_rmse_after": 1.1964650662672882,
+        "blend": 0.25
+      },
+      "wing_report": {
+        "accepted": true,
+        "reason": "validated wing update",
+        "integration": "semi_implicit",
+        "n_samples": 3001,
+        "n_train": 2250,
+        "condition": 1241.8190907100766,
+        "validation_rmse_before": 0.004348396081920952,
+        "validation_rmse_after": 0.0032402632524285374,
+        "blend": 0.25,
+        "theta_trim_rad": 0.00013154476292888143,
+        "initial_rate_rad_s": 0.011712508907037643
+      },
+      "elapsed_seconds": 2.5737994000082836
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+DIAG failure 0.8500000000000001 state [4.6644130e+00 9.7927723e+00 4.9581475e+00 6.1129741e-03] violation 0.2971849467109535 iterations 100
+DIAG upper vertical speed min 0.16430486614273654 prediction time 1.6500000000000001 state [7.99021207 9.4559422  3.20592569 0.80283416] alpha_deg 9.999999749459397
+DIAG lower vertical speed min -5.432599259336257e-08 prediction time 1.25 state [ 6.49720973  9.49086829  4.27241715 -1.00000007] alpha_deg 6.076282461611052
+DIAG lower height min 1.252418646385868 prediction time 1.4700000000000002 state [ 7.37115234e+00  9.38241865e+00  3.68584685e+00 -8.44124099e-03] alpha_deg 9.999999749459397
+DIAG upper height min 2.0773229061654988 prediction time 0.8550000000000001 state [ 4.6891536   9.79267709  4.94812566 -0.01903985] alpha_deg 0.807756800537372
+DIAG upper alpha min 2.0878383719878432e-08 prediction time 1.2550000000000001 state [ 6.51850516  9.48598097  4.25908601 -0.97746464] alpha_deg 9.999999749459397
+DIAG lower alpha min 0.900646400044781 prediction time 0.8550000000000001 state [ 4.6891536   9.79267709  4.94812566 -0.01903985] alpha_deg 0.807756800537372
+DIAG upper pitch min 0.20000001670270684 prediction time 1.2550000000000001 state [ 6.51850516  9.48598097  4.25908601 -0.97746464] alpha_deg 9.999999749459397
+DIAG lower pitch min 0.9205171200358249 prediction time 0.8550000000000001 state [ 4.6891536   9.79267709  4.94812566 -0.01903985] alpha_deg 0.807756800537372
+DIAG flow angle 1.0
+DIAG obstacle 1 centre [3.   9.58] min 44.04868161746674 distance 1.6779578663040593 required 0.25 point [4.66441298 9.79277229] time 0.8500000000000001
+DIAG obstacle 2 centre [6.   9.82] min -0.2971848957220019 distance 0.20958517127262338 required 0.25 point [5.95398252 9.61552913] time 1.1253391676730056
+DIAG obstacle 3 centre [9.   9.23] min 0.7050051887453992 distance 0.3264396181479623 required 0.25 point [9.0113167 9.5562434] time 1.9929396858614767
+DIAG obstacle 4 centre [12.    9.42] min 68.48515377635131 distance 2.0839438838466733 required 0.25 point [9.91626778 9.44970117] time 2.35
+MPC returned an infeasible plan: residual=0.297
+Lift MPC: 170 steps in 27.90 s; x=4.66 m, h=9.79 m; outcome=infeasible_plan.
+LQR lift tracking RMSE: 0.06051 N
+DIAG outcome infeasible_plan

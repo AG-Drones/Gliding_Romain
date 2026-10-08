@@ -42,9 +42,10 @@ class LQRForceTracker:
             self.mpc.fixed_fan_duty_percent, angle, self.mpc.fan_speed, speed,
             self.mpc.fan.parameters)
 
-    def step(self, state, reference_n, wind):
+    def step(self, state, reference_n, wind,std=20):
         # Feedback is the actual polar force, not the requested MPC lift.
         measured_lift, _ = self._forces_jit(self.wing_state[0],wind)
+        measured_lift = measured_lift + np.random.normal(0.0, std)/GRAM_FORCE_TO_NEWTON
         command = self.controller.command(
             float(measured_lift)/GRAM_FORCE_TO_NEWTON,
             self.wing_state[0],self.wing_state[1],
@@ -52,6 +53,7 @@ class LQRForceTracker:
         pulse, raw, trim, nominal_trim, error, saturated = command
         self.wing_state = wing_step(self.wing_state,pulse,dt=self.dt)
         lift, drag = self._forces_jit(self.wing_state[0],wind)
+        
         next_state = self.mpc.drone.step(state,lift,drag,wind,self.mpc.fan_speed)
         speed, _, _ = self.mpc.relative_flow(wind)
         effective_duty = self.mpc.aerodynamics.equivalent_fan_duty(

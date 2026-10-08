@@ -47,7 +47,7 @@ def course_wind_field(drone_state, current_time, initial_height_m):
     # return jnp.asarray([0,0])
 
     return jnp.asarray([
-        1.5 * jnp.sin(6 * current_time + 0.1 * x_m),
+        0,# 1.5 * jnp.sin(6 * current_time + 0.1 * x_m),
         0 #0.8 * jnp.sin(0.8 * current_time - 0.15 * (height_m - initial_height_m)),
     ])
 

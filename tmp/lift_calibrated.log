@@ -1,0 +1,24 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+t=0.00 s: lift=0.2423 N, MPC=11.564 s, iterations=60, error=0.0498, line_search_failed=True
+t=0.20 s: lift=0.3309 N, MPC=2.301 s, iterations=60, error=0.187, line_search_failed=True
+t=0.40 s: lift=0.2494 N, MPC=0.552 s, iterations=60, error=0.0983, line_search_failed=False
+t=0.60 s: lift=0.1740 N, MPC=0.475 s, iterations=60, error=0.0444, line_search_failed=False
+t=0.80 s: lift=0.3763 N, MPC=0.286 s, iterations=60, error=0.367, line_search_failed=False
+t=1.00 s: lift=0.3948 N, MPC=0.525 s, iterations=60, error=0.0381, line_search_failed=False
+t=1.20 s: lift=0.2884 N, MPC=0.285 s, iterations=60, error=0.417, line_search_failed=False
+t=1.40 s: lift=0.2919 N, MPC=0.490 s, iterations=60, error=0.582, line_search_failed=False
+t=1.60 s: lift=0.2528 N, MPC=0.507 s, iterations=60, error=0.373, line_search_failed=False
+t=1.80 s: lift=0.1693 N, MPC=0.648 s, iterations=60, error=0.0447, line_search_failed=True
+t=2.00 s: lift=0.2865 N, MPC=0.732 s, iterations=60, error=0.014, line_search_failed=True
+t=2.20 s: lift=0.4077 N, MPC=0.642 s, iterations=60, error=0.0279, line_search_failed=False
+t=2.40 s: lift=0.2546 N, MPC=0.681 s, iterations=60, error=0.0262, line_search_failed=True
+t=2.60 s: lift=0.2317 N, MPC=0.916 s, iterations=60, error=0.00621, line_search_failed=True
+t=2.80 s: lift=0.3190 N, MPC=0.606 s, iterations=60, error=0.0228, line_search_failed=True
+t=3.00 s: lift=0.3729 N, MPC=1.495 s, iterations=60, error=0.00921, line_search_failed=True
+t=3.20 s: lift=0.3136 N, MPC=0.880 s, iterations=60, error=0.0035, line_search_failed=True
+Lift MPC: 650 steps in 28.04 s; x=15.01 m, h=8.70 m; outcome=finished.
+BRANCH [-0.25580874 -0.22129206 -0.18639186 -0.15149167 -0.1160162  -0.08149952
+ -0.0490922  -0.01074034  0.02147522  0.05982708  0.09108385  0.1261758
+  0.16280183  0.19597618  0.23279397  0.2617994 ] (Array(-0.29040918, dtype=float32), Array(0.59135175, dtype=float32))

@@ -1,0 +1,8 @@
+...                                                                      [100%]
+============================== warnings summary ===============================
+..\..\..\..\..\Administrator.TUDELL156\anaconda3\Lib\site-packages\jaxopt\__init__.py:59
+  C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\jaxopt\__init__.py:59: DeprecationWarning: JAXopt is no longer maintained. See https://docs.jax.dev/en/latest/ for alternatives.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 passed, 1 warning in 20.14s

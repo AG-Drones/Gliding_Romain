@@ -14,6 +14,65 @@
 \maketitle
 \vspace{-2em}
 
+\section*{Twinning in four steps}
+Twinning takes place between experiments. During experiment $r$, MPC uses
+fixed estimates $(c_r,p_r)$, while the simulated plant retains its original
+coefficients. Measured lift, encoder angle, and known motor commands are then
+used to fit the model for the next experiment.
+
+\textbf{1. Parametrize the lift polar.}
+Use six coefficients in calibrated gram-force units:
+\[
+ \widehat L=c_0+c_1x+c_2x^2+c_3z+c_4xz+c_5z^2,
+ \qquad x=\frac{\theta}{15\pi/180},\quad z=\frac{U_e-40}{10}.
+\]
+Here $\theta$ is in radians and $U_e$ is effective fan duty in percent,
+reconstructed from fan commands with the fixed fan model.
+
+\textbf{2. Fit the polar.}
+Regularized least squares combines the measured force error with a penalty
+on changes from the previous model:
+\[
+ c^\star=\underset{c}{\operatorname{arg\,min}}\left[
+ \frac{1}{N_L}\sum_{k\in\mathcal T_L}
+ \bigl(\widehat L(\theta_k,U_{e,k};c)-L_k\bigr)^2
+ +0.01\|c-c_r\|_2^2\right].
+\]
+The set $\mathcal T_L$ contains the training samples and $N_L$ is its size.
+The penalty discourages large changes unsupported by the measurements.
+
+\textbf{3. Fit the wing dynamics independently.}
+With $y=\theta-\theta_{\rm trim}$ and $m$ the motor displacement from trim,
+\[
+ \ddot y+a_1\dot y+a_0y=b_0m+b_1\dot m,
+ \qquad p=(a_0,a_1,b_0,b_1).
+\]
+The estimator replays the motor commands and fits the measured angles:
+\[
+ (p^\star,v_0^\star)=\underset{p,v_0}{\operatorname{arg\,min}}\left[
+ \frac{1}{N_\theta s_y^2}\sum_{k\in\mathcal T_\theta}
+ \bigl(y_{{\rm sim},k}(p,v_0)-y_{{\rm meas},k}\bigr)^2
+ +\lambda_p\|S^{-1}(p-p_r)\|_2^2\right].
+\]
+Here $v_0$ is a fitted initial rate, $S$ scales the four coefficients,
+$s_y$ scales the training angle variation, and $\lambda_p=0.03^2$.
+The motor input comes from commanded pulses. Simulation fitting uses the same
+discrete integration scheme as the plant; bench fitting uses the continuous
+response. Neither fit differentiates noisy encoder angles.
+
+\textbf{4. Validate and update conservatively.}
+For each fit, use the first 75\% of eligible samples for training and the
+remaining 25\% for validation. Form the blended candidate
+\[
+ q_{r+1}^{\rm candidate}=q_r+\eta(q^\star-q_r),
+ \qquad q\in\{c,p\},\quad 0<\eta\le0.25.
+\]
+Accept it only if validation RMSE falls by at least 1\%, with sufficient
+excitation and a stable wing model. Otherwise retain $q_{r+1}=q_r$.
+The two fits are accepted independently, and their accepted coefficients
+enter MPC at the next experiment.
+
+\newpage
 \section*{1. Models passed to MPC}
 The existing follow-lift driver runs each repetition with fixed model
 coefficients. After a completed repetition, force and absolute wing-encoder
@@ -217,5 +276,98 @@ physical conclusions from parameter changes.
 The estimator has offline synthetic-data tests, including an independent
 SciPy state-space comparison, noisy parameter recovery, and rejection cases.
 The implementation has not been validated on the physical test bench.
+
+\newpage
+\section*{4. Test the twin in simulation first}
+The entry point
+\path{CODE/SIMULATION/run_followLiftRef_mpc_multiactions.py}
+now repeats the same identification cycle without bench hardware. The simulated
+plant stays fixed at the coefficients originally defined in that file:
+\[
+ (a_0,a_1,b_0,b_1)=(11977.1136,\;6.34752,\;11977.1136,\;-5.12).
+\]
+Its force model remains the original bilinear interpolation of calibration 37,
+using the \texttt{lc} load-cell calibration and the no-flow tare. The fan time
+constant is the simulation's original $2.6\,\mathrm{s}$, rather than the bench
+driver's $1.6\,\mathrm{s}$. The default pure delay remains zero.
+Neither the plant coefficients nor its force table is overwritten by a fit.
+
+\textbf{Initial mismatch.}
+Only the MPC twin starts with different coefficients:
+\[
+ p_{\rm twin,0}=p_{\rm plant}\odot(0.85,1.30,1.15,0.70),\qquad
+ c_{\rm twin,0}=c_{\rm table}\odot(1.10,0.80,1.15,0.80,0.85,1.20)
+                 +(3,0,0,0,0,0).
+\]
+Here $\odot$ denotes elementwise multiplication, and $c_{\rm table}$ is the
+six-parameter least-squares compression of the original table. Edit
+\path{twin_wing_scale}, \path{twin_polar_scale}, and
+\path{twin_lift_offset} to change the deliberate mismatch. The table itself
+is not replaced with this polynomial. Thus, even the best polynomial may have
+some irreducible error against the simulated plant.
+
+\textbf{Measurements and discrete identification.}
+Each repetition resets the plant to zero pitch and motor displacement, with
+settled fan duty $30\%$, and uses the retained twin from the previous repetition.
+Encoder samples are generated every $5\,\mathrm{ms}$ and force samples every
+$10\,\mathrm{ms}$. Independent Gaussian noise defaults to $0.01^\circ$ and
+$0.2\,\mathrm{gf}$ standard deviation. MPC uses encoder angle, a rate estimated
+from its last five samples, known motor commands, and reconstructed fan state.
+Identification receives these measurements and motor events; plant truth is
+used only to define the initial mismatch and to evaluate the results.
+
+The original semi-implicit plant step is preserved:
+\begin{align*}
+ m_{k+1}&=m_k+s_k\Delta\theta,\\
+ v_{k+1}&=v_k+h\left[-a_1v_k-a_0\theta_k+b_0m_{k+1}
+                         +b_1(m_{k+1}-m_k)/h\right],\\
+ \theta_{k+1}&=\theta_k+h v_{k+1},\qquad h=0.005\,\mathrm{s}.
+\end{align*}
+The fit uses \path{integration='semi_implicit'} to replay this same numerical
+model; fitting the continuous solution to these samples would introduce a
+discretization bias in the recovered coefficients. A motor event is stamped
+at the end of the step where it acts. The physical bench's default remains
+\path{integration='continuous'}.
+
+\textbf{Run and compare.}
+From the repository root, run the following (omit \texttt{--no-plot} to open
+the figures):
+\begin{quote}\small
+\texttt{python }
+\path{CODE/SIMULATION/run_followLiftRef_mpc_multiactions.py}
+\texttt{ --repetitions 5 --no-plot}
+\end{quote}
+Use \texttt{--no-twinning} for the same experiments with the initial, incorrect
+twin held fixed; \texttt{--seed} sets the noise seed. Other options include
+\texttt{--duration}, \texttt{--horizon}, \texttt{--noise-lift},
+\texttt{--noise-angle-deg}, and \texttt{--output}.
+The output directory contains \path{plant.npz}, \path{run_001.npz} (and subsequent
+runs), \path{twin_history.npz}, \path{summary.json}, and tracking/learning figures.
+These save the fixed truth, noisy measurements, applied actions, coefficients
+before/after each repetition, and fit decisions. The existing
+\path{CODE/SIMULATION/reference_lift.py} selects the lift reference.
+
+With the current \texttt{ref\_2}, seed 7, and five 15-second repetitions, the
+first verification run reduced tracking RMSE from $10.03$ to $3.12\,\mathrm{gf}$.
+With twinning disabled and the same seed, the fifth repetition instead gave
+$9.84\,\mathrm{gf}$ RMS tracking error.
+The ratios $(a_0,a_1,b_0,b_1)_{\rm twin}/(a_0,a_1,b_0,b_1)_{\rm plant}$ after
+the final update were approximately $(0.963,1.126,1.033,0.703)$.
+The $b_1$ estimate therefore remained far from its true value: regularization
+and weak sensitivity along this closed-loop trajectory make it learn slowly.
+Improved tracking does not imply that every physical coefficient has converged.
+
+\textbf{Preserved no-twin baseline.}
+The previous simulation driver is kept as
+\path{CODE/SIMULATION/run_followLiftRef_mpc_multiactions_no_twin.py}.
+It uses the original fixed polar and wing model and does not call the fitting
+functions. Run it from the repository root when a direct baseline is needed:
+\begin{quote}\small
+\texttt{python }
+\path{CODE/SIMULATION/run_followLiftRef_mpc_multiactions_no_twin.py}
+\end{quote}
+The file retains the current $w_{\alpha}=0.5$ setting, so comparisons use the
+same angle penalty. The baseline remains a separate source file and is not
+modified when the twinned simulation evolves.
 
 \end{document}

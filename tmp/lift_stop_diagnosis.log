@@ -1,0 +1,22 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+t=0.00 s: lift=0.2568 N, MPC=12.127 s, iterations=60, error=0.584, line_search_failed=True
+t=0.20 s: lift=0.2568 N, MPC=0.783 s, iterations=60, error=0.607, line_search_failed=False
+t=0.40 s: lift=0.2568 N, MPC=0.864 s, iterations=60, error=0.635, line_search_failed=True
+t=0.60 s: lift=0.2687 N, MPC=1.465 s, iterations=60, error=0.635, line_search_failed=True
+t=0.80 s: lift=0.3445 N, MPC=0.934 s, iterations=60, error=0.635, line_search_failed=True
+t=1.00 s: lift=0.3444 N, MPC=0.935 s, iterations=60, error=0.635, line_search_failed=True
+t=1.20 s: lift=0.3445 N, MPC=0.756 s, iterations=60, error=0.563, line_search_failed=True
+t=1.40 s: lift=0.2697 N, MPC=0.791 s, iterations=60, error=0.653, line_search_failed=False
+t=1.60 s: lift=0.2568 N, MPC=0.944 s, iterations=60, error=0.638, line_search_failed=True
+t=1.80 s: lift=0.2563 N, MPC=0.813 s, iterations=60, error=0.695, line_search_failed=True
+t=2.00 s: lift=0.2174 N, MPC=0.643 s, iterations=60, error=0.695, line_search_failed=False
+t=2.20 s: lift=0.2378 N, MPC=0.392 s, iterations=60, error=0.85, line_search_failed=False
+Lift MPC: 472 steps in 25.04 s; x=12.28 m, h=9.05 m; outcome=vertical_speed_limit.
+TARGET TargetState(x_m=15.0, height_m=8.7, horizontal_speed_m_s=6.0, vertical_speed_m_s=0.0)
+FINAL vertical_speed_limit time 2.36 state [12.284304   9.047548   4.79413   -1.2038051]
+ANGLES 4.726241603744119 -6.0518869796556825 -1.325645375911564
+LIMITS 1.2 14.999999999999998
+LAST_SOLVE 0.8495229482650757 60 False
+LAST_STATES [array([12.236352 ,  9.059541 ,  4.7981305, -1.1858655], dtype=float32), array([12.260333 ,  9.053567 ,  4.7961373, -1.194835 ], dtype=float32), array([12.284304 ,  9.047548 ,  4.79413  , -1.2038051], dtype=float32)]

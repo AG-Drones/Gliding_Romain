@@ -1,0 +1,161 @@
+.....F..........                                                         [100%]
+================================== FAILURES ===================================
+______________________ test_short_closed_loop_and_plots _______________________
+
+    def test_short_closed_loop_and_plots():
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        h, target, _ = run_simulation('.', True, simulation=SimulationParameters(final_time_s=.2,horizon_s=.2,control_interval_s=.1))
+        assert len(h['time']) == 40 and h['outcome'] == 'time_limit'
+        assert h['force_units'] == 'N'
+        assert np.isfinite(h['state']).all()
+        assert len(h['lift_plan_n']) == 2
+        np.testing.assert_allclose(h['lift'],h['lift_reference_n'],atol=1e-6)
+>       figures = plot_lift_history(h,target,show=False)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+CODE\tests\test_lift_mpc.py:86: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+CODE\SIMULATION\gliding_mpc_lift_simulation.py:135: in plot_lift_history
+    trajectory = plot_history(history, target, show=False)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+CODE\SIMULATION\gliding_mpc_simulation.py:309: in plot_history
+    axes[3].plot(time_values, history["effective_polar_duty"],'r')
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\matplotlib\axes\_axes.py:1777: in plot
+    lines = [*self._get_lines(self, *args, data=data, **kwargs)]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\matplotlib\axes\_base.py:297: in __call__
+    yield from self._plot_args(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <matplotlib.axes._base._process_plot_var_args object at 0x000001164C4BC160>
+axes = <Axes: >
+tup = [array([0.005, 0.01 , 0.015, 0.02 , 0.025, 0.03 , 0.035, 0.04 , 0.045,
+       0.05 , 0.055, 0.06 , 0.065, 0.07 , 0.075...35,
+       0.14 , 0.145, 0.15 , 0.155, 0.16 , 0.165, 0.17 , 0.175, 0.18 ,
+       0.185, 0.19 , 0.195, 0.2  ]), [], 'r']
+kwargs = {}
+
+    def _plot_args(self, axes, tup, kwargs, *,
+                   return_kwargs=False, ambiguous_fmt_datakey=False):
+        """
+        Process the arguments of ``plot([x], y, [fmt], **kwargs)`` calls.
+    
+        This processes a single set of ([x], y, [fmt]) parameters; i.e. for
+        ``plot(x, y, x2, y2)`` it will be called twice. Once for (x, y) and
+        once for (x2, y2).
+    
+        x and y may be 2D and thus can still represent multiple datasets.
+    
+        For multiple datasets, if the keyword argument *label* is a list, this
+        will unpack the list and assign the individual labels to the datasets.
+    
+        Parameters
+        ----------
+        tup : tuple
+            A tuple of the positional parameters. This can be one of
+    
+            - (y,)
+            - (x, y)
+            - (y, fmt)
+            - (x, y, fmt)
+    
+        kwargs : dict
+            The keyword arguments passed to ``plot()``.
+    
+        return_kwargs : bool
+            Whether to also return the effective keyword arguments after label
+            unpacking as well.
+    
+        ambiguous_fmt_datakey : bool
+            Whether the format string in *tup* could also have been a
+            misspelled data key.
+    
+        Returns
+        -------
+        result
+            If *return_kwargs* is false, a list of Artists representing the
+            dataset(s).
+            If *return_kwargs* is true, a list of (Artist, effective_kwargs)
+            representing the dataset(s). See *return_kwargs*.
+            The Artist is either `.Line2D` (if called from ``plot()``) or
+            `.Polygon` otherwise.
+        """
+        if len(tup) > 1 and isinstance(tup[-1], str):
+            # xy is tup with fmt stripped (could still be (y,) only)
+            *xy, fmt = tup
+            linestyle, marker, color = _process_plot_format(
+                fmt, ambiguous_fmt_datakey=ambiguous_fmt_datakey)
+        elif len(tup) == 3:
+            raise ValueError('third arg must be a format string')
+        else:
+            xy = tup
+            linestyle, marker, color = None, None, None
+    
+        # Don't allow any None value; these would be up-converted to one
+        # element array of None which causes problems downstream.
+        if any(v is None for v in tup):
+            raise ValueError("x, y, and format string must not be None")
+    
+        kw = {}
+        for prop_name, val in zip(('linestyle', 'marker', 'color'),
+                                  (linestyle, marker, color)):
+            if val is not None:
+                # check for conflicts between fmt and kwargs
+                if (fmt.lower() != 'none'
+                        and prop_name in kwargs
+                        and val != 'None'):
+                    # Technically ``plot(x, y, 'o', ls='--')`` is a conflict
+                    # because 'o' implicitly unsets the linestyle
+                    # (linestyle='None').
+                    # We'll gracefully not warn in this case because an
+                    # explicit set via kwargs can be seen as intention to
+                    # override an implicit unset.
+                    # Note: We don't val.lower() != 'none' because val is not
+                    # necessarily a string (can be a tuple for colors). This
+                    # is safe, because *val* comes from _process_plot_format()
+                    # which only returns 'None'.
+                    _api.warn_external(
+                        f"{prop_name} is redundantly defined by the "
+                        f"'{prop_name}' keyword argument and the fmt string "
+                        f'"{fmt}" (-> {prop_name}={val!r}). The keyword '
+                        f"argument will take precedence.")
+                kw[prop_name] = val
+    
+        if len(xy) == 2:
+            x = _check_1d(xy[0])
+            y = _check_1d(xy[1])
+        else:
+            x, y = index_of(xy[-1])
+    
+        if axes.xaxis is not None:
+            axes.xaxis.update_units(x)
+        if axes.yaxis is not None:
+            axes.yaxis.update_units(y)
+    
+        if x.shape[0] != y.shape[0]:
+>           raise ValueError(f"x and y must have same first dimension, but "
+                             f"have shapes {x.shape} and {y.shape}")
+E           ValueError: x and y must have same first dimension, but have shapes (40,) and (0,)
+
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\matplotlib\axes\_base.py:494: ValueError
+---------------------------- Captured stdout call -----------------------------
+Lift MPC: 40 steps in 3.26 s; x=1.36 m, h=9.97 m; outcome=time_limit.
+============================== warnings summary ===============================
+..\..\..\..\..\Administrator.TUDELL156\anaconda3\Lib\site-packages\jaxopt\__init__.py:59
+  C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\jaxopt\__init__.py:59: DeprecationWarning: JAXopt is no longer maintained. See https://docs.jax.dev/en/latest/ for alternatives.
+    warnings.warn(
+
+..\..\..\..\..\Administrator.TUDELL156\anaconda3\Lib\site-packages\_pytest\cacheprovider.py:475
+  C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\_pytest\cacheprovider.py:475: PytestCacheWarning: could not create cache path C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\.pytest_cache\v\cache\nodeids: [WinError 5] Access is denied: 'C:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\pytest-cache-files-a5g51vla'
+    config.cache.set("cache/nodeids", sorted(self.cached_nodeids))
+
+..\..\..\..\..\Administrator.TUDELL156\anaconda3\Lib\site-packages\_pytest\cacheprovider.py:429
+  C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\_pytest\cacheprovider.py:429: PytestCacheWarning: could not create cache path C:\Users\poletti\OneDrive - vki.ac.be\Documents\ChatGPT\Gliding\.pytest_cache\v\cache\lastfailed: [WinError 5] Access is denied: 'C:\\Users\\poletti\\OneDrive - vki.ac.be\\Documents\\ChatGPT\\Gliding\\pytest-cache-files-tezje04b'
+    config.cache.set("cache/lastfailed", self.lastfailed)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED CODE/tests/test_lift_mpc.py::test_short_closed_loop_and_plots - ValueE...
+1 failed, 15 passed, 3 warnings in 41.15s

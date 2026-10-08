@@ -1,0 +1,72 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+t=0.00 s: lift=0.2569 N, MPC=6.475 s, iterations=40, constraint_violation=0, converged=True, line_search_failed=False
+t=0.05 s: lift=0.2625 N, MPC=0.203 s, iterations=4, constraint_violation=6.03e-08, converged=True, line_search_failed=False
+t=0.10 s: lift=0.2707 N, MPC=0.377 s, iterations=23, constraint_violation=1.87e-07, converged=True, line_search_failed=False
+t=0.15 s: lift=0.2695 N, MPC=0.598 s, iterations=44, constraint_violation=8.4e-07, converged=True, line_search_failed=False
+t=0.20 s: lift=0.2570 N, MPC=0.379 s, iterations=23, constraint_violation=1.11e-15, converged=True, line_search_failed=False
+t=0.25 s: lift=0.2238 N, MPC=0.380 s, iterations=21, constraint_violation=4.07e-15, converged=True, line_search_failed=False
+t=0.30 s: lift=0.1974 N, MPC=0.365 s, iterations=18, constraint_violation=1.33e-16, converged=True, line_search_failed=False
+t=0.35 s: lift=0.2850 N, MPC=0.478 s, iterations=21, constraint_violation=7.72e-07, converged=True, line_search_failed=False
+t=0.40 s: lift=0.3070 N, MPC=0.348 s, iterations=17, constraint_violation=1.48e-15, converged=True, line_search_failed=False
+t=0.45 s: lift=0.3128 N, MPC=0.293 s, iterations=19, constraint_violation=7.4e-16, converged=True, line_search_failed=False
+t=0.50 s: lift=0.3580 N, MPC=0.183 s, iterations=6, constraint_violation=5.37e-08, converged=True, line_search_failed=False
+t=0.55 s: lift=0.4019 N, MPC=0.251 s, iterations=13, constraint_violation=4.76e-07, converged=True, line_search_failed=False
+t=0.60 s: lift=0.4031 N, MPC=0.326 s, iterations=21, constraint_violation=1.87e-14, converged=True, line_search_failed=False
+t=0.65 s: lift=0.4120 N, MPC=0.212 s, iterations=8, constraint_violation=6.44e-08, converged=True, line_search_failed=False
+t=0.70 s: lift=0.4011 N, MPC=0.210 s, iterations=7, constraint_violation=1.88e-08, converged=True, line_search_failed=False
+t=0.75 s: lift=0.3937 N, MPC=0.258 s, iterations=13, constraint_violation=9.25e-16, converged=True, line_search_failed=False
+t=0.80 s: lift=0.3664 N, MPC=0.333 s, iterations=19, constraint_violation=2.78e-15, converged=True, line_search_failed=False
+t=0.85 s: lift=0.3024 N, MPC=0.230 s, iterations=11, constraint_violation=0, converged=True, line_search_failed=False
+t=0.90 s: lift=0.2577 N, MPC=0.229 s, iterations=10, constraint_violation=9.25e-16, converged=True, line_search_failed=False
+t=0.95 s: lift=0.2371 N, MPC=0.203 s, iterations=8, constraint_violation=1.28e-14, converged=True, line_search_failed=False
+t=1.00 s: lift=0.2236 N, MPC=0.191 s, iterations=6, constraint_violation=1.67e-15, converged=True, line_search_failed=False
+t=1.05 s: lift=0.2006 N, MPC=0.201 s, iterations=8, constraint_violation=0, converged=True, line_search_failed=False
+t=1.10 s: lift=0.0752 N, MPC=0.280 s, iterations=19, constraint_violation=0, converged=True, line_search_failed=False
+t=1.15 s: lift=0.1025 N, MPC=0.252 s, iterations=8, constraint_violation=0, converged=True, line_search_failed=False
+t=1.20 s: lift=0.1426 N, MPC=0.182 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=1.25 s: lift=0.1846 N, MPC=0.183 s, iterations=2, constraint_violation=1.67e-15, converged=True, line_search_failed=False
+t=1.30 s: lift=0.2170 N, MPC=0.217 s, iterations=4, constraint_violation=0, converged=True, line_search_failed=False
+t=1.35 s: lift=0.2416 N, MPC=0.184 s, iterations=4, constraint_violation=7.4e-16, converged=True, line_search_failed=False
+t=1.40 s: lift=0.2583 N, MPC=0.189 s, iterations=4, constraint_violation=1.48e-15, converged=True, line_search_failed=False
+t=1.45 s: lift=0.2704 N, MPC=0.230 s, iterations=13, constraint_violation=0, converged=True, line_search_failed=False
+t=1.50 s: lift=0.2814 N, MPC=0.156 s, iterations=2, constraint_violation=7.4e-16, converged=True, line_search_failed=False
+t=1.55 s: lift=0.2932 N, MPC=0.175 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=1.60 s: lift=0.3200 N, MPC=0.174 s, iterations=4, constraint_violation=0, converged=True, line_search_failed=False
+t=1.65 s: lift=0.3153 N, MPC=0.151 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=1.70 s: lift=0.3117 N, MPC=0.149 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=1.75 s: lift=0.3092 N, MPC=0.150 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=1.80 s: lift=0.3009 N, MPC=0.177 s, iterations=5, constraint_violation=0, converged=True, line_search_failed=False
+t=1.85 s: lift=0.2997 N, MPC=0.151 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=1.90 s: lift=0.2919 N, MPC=0.189 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=1.95 s: lift=0.2916 N, MPC=0.167 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.00 s: lift=0.2838 N, MPC=0.187 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=2.05 s: lift=0.2854 N, MPC=0.158 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.10 s: lift=0.2874 N, MPC=0.168 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.15 s: lift=0.2841 N, MPC=0.178 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=2.20 s: lift=0.2861 N, MPC=0.155 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.25 s: lift=0.2880 N, MPC=0.153 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.30 s: lift=0.2899 N, MPC=0.158 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.35 s: lift=0.2918 N, MPC=0.158 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.40 s: lift=0.2938 N, MPC=0.153 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.45 s: lift=0.2958 N, MPC=0.152 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.50 s: lift=0.2980 N, MPC=0.149 s, iterations=1, constraint_violation=0, converged=True, line_search_failed=False
+t=2.55 s: lift=0.3002 N, MPC=0.152 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.60 s: lift=0.3024 N, MPC=0.154 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.65 s: lift=0.3047 N, MPC=0.157 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.70 s: lift=0.3070 N, MPC=0.151 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.75 s: lift=0.3153 N, MPC=0.185 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=2.80 s: lift=0.3177 N, MPC=0.159 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.85 s: lift=0.3259 N, MPC=0.180 s, iterations=6, constraint_violation=0, converged=True, line_search_failed=False
+t=2.90 s: lift=0.3264 N, MPC=0.155 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=2.95 s: lift=0.3312 N, MPC=0.177 s, iterations=5, constraint_violation=0, converged=True, line_search_failed=False
+t=3.00 s: lift=0.3307 N, MPC=0.189 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=3.05 s: lift=0.3360 N, MPC=0.196 s, iterations=5, constraint_violation=0, converged=True, line_search_failed=False
+t=3.10 s: lift=0.3334 N, MPC=0.162 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=3.15 s: lift=0.3304 N, MPC=0.172 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+t=3.20 s: lift=0.3344 N, MPC=0.185 s, iterations=5, constraint_violation=0, converged=True, line_search_failed=False
+t=3.25 s: lift=0.3302 N, MPC=0.175 s, iterations=2, constraint_violation=0, converged=True, line_search_failed=False
+Lift MPC: 653 steps in 27.15 s; x=15.01 m, h=8.70 m; outcome=finished.
+LQR lift tracking RMSE: 0.02229 N
+FINAL finished [15.011906    8.698486    3.5541573  -0.26742902] max_vz 1.0064421 converged 66 66

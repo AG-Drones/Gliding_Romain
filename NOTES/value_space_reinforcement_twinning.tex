@@ -1,0 +1,426 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=22mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\title{Value-Space Reinforcement Twinning with MPC}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+Use the digital twin's finite-horizon optimal cost as a control-relevant
+representation: assess a real transition by its effect on predicted future
+cost, then adapt the twin online. Assume fully observed deterministic,
+time-invariant dynamics, discount $0<\gamma\leq1$, horizon $N\geq1$, and a
+common stage cost $\ell$. All value evaluations below use the same frozen
+parameters $\eta_t$, terminal cost $V_f$, and compatible constraints; assume
+feasibility and exact optimization. Write $V_{M,t}^n(x)=V_M^n(x;\eta_t)$.
+
+\begin{enumerate}
+\item \textbf{Measure the real state.} Initialize the controller with
+\[
+    x_t=x_t^{\mathrm{real}}.
+\]
+
+\item \textbf{Solve the digital-twin MPC.} For any remaining horizon $n$,
+define
+\begin{align}
+ V_{M,t}^n(x)&=\min_{\mathbf u} J_M^n(x,\mathbf u;\eta_t),
+ &V_{M,t}^0(x)&=V_f(x),\\
+ J_M^n&=\sum_{k=0}^{n-1}\gamma^k\ell(x_k,u_k)
+                 +\gamma^n V_f(x_n),
+ &x_{k+1}&=f_M(x_k,u_k;\eta_t),\quad x_0=x.
+\end{align}
+Impose $(x_k,u_k)\in\mathcal Z$ and, if used, $x_n\in\mathcal X_f$
+consistently across horizons (including the domain of $V_f$ at $n=0$).
+Solve at $n=N$ and $x=x_t$. This value predicts a finite-horizon optimized
+cost; it is not automatically the infinite-horizon cost of the MPC policy.
+
+\item \textbf{Store the optimal value and first action.} Retain
+\[
+ v_t=V_{M,t}^N(x_t)=J_M^{N,\star},\qquad
+ u_t^*=u_{0|t}^*,\qquad
+ \hat x_{t+1}=f_M(x_t,u_t^*;\eta_t).
+\]
+Also retain $\eta_t$, so parameter changes cannot contaminate the comparison.
+
+\item \textbf{Apply the first action to the plant.} Execute
+\[
+ u_t=u_t^*,\qquad x_{t+1}^{\mathrm{real}}=f_{\mathrm{plant}}(x_t,u_t^*).
+\]
+
+\item \textbf{Measure the resulting state and cost.} Record
+\[
+ x_{t+1}=x_{t+1}^{\mathrm{real}},\qquad
+ \ell_t=\ell(x_t,u_t^*),\qquad
+ (x_t,u_t^*,\ell_t,x_{t+1}).
+\]
+
+\item \textbf{Solve MPC again from the new real state.} With the same
+model snapshot, obtain
+\[
+ v_{t+1|t}=V_{M,t}^N(x_{t+1}),\qquad
+ u_{t+1|t}^*=\pi_{M,\eta_t}^N(x_{t+1}).
+\]
+This resets the planning horizon to $N$; the action is provisional if the
+twin is subsequently updated before actuation.
+
+\item \textbf{Compute a horizon-consistent value discrepancy.} Dynamic
+programming along the optimal first action gives
+\[
+ V_{M,t}^N(x_t)=\ell(x_t,u_t^*)
+                  +\gamma V_{M,t}^{N-1}(\hat x_{t+1}).
+\]
+Consequently, the naive same-horizon residual decomposes as
+\begin{align}
+ \delta_t&=\ell_t+\gamma V_{M,t}^N(x_{t+1})-V_{M,t}^N(x_t)\\
+ &=d_t+\gamma\bigl[V_{M,t}^N(x_{t+1})-V_{M,t}^{N-1}(x_{t+1})\bigr],\\
+ d_t&=\ell_t+\gamma V_{M,t}^{N-1}(x_{t+1})-V_{M,t}^N(x_t)\\
+ &=\gamma\bigl[V_{M,t}^{N-1}(x_{t+1})
+                     -V_{M,t}^{N-1}(\hat x_{t+1})\bigr].
+\end{align}
+Even for a perfect model, $\delta_t$ is generally nonzero because the
+receding-horizon solve restores $N$ steps instead of retaining $N-1$.
+The cleaner residual $d_t$ is zero for a perfect deterministic model under
+the stated assumptions. It compares the \emph{same} continuation-value
+function at the realized and predicted next states: $d_t>0$ means a more
+costly realized continuation. It is not a direct observation of the plant's
+true value. Evaluating it generally requires an additional $(N-1)$-horizon
+solve at the real successor; the predicted continuation follows from the
+optimal tail. If measured stage cost differs from $\ell(x_t,u_t^*)$, add
+that cost difference to the last expression for $d_t$.
+
+\item \textbf{Update the twin using the discrepancy.} One concrete local
+update freezes the continuation function $W_t=V_{M,t}^{N-1}$ and the
+observed transition, and minimizes
+\begin{align}
+ e_t(\eta)&=\gamma\bigl[W_t(x_{t+1})
+                   -W_t(f_M(x_t,u_t^*;\eta))\bigr],
+ &e_t(\eta_t)&=d_t,\\
+ \eta_{t+1}&=\Pi_{\mathcal E}\!\left[
+ \eta_t-\alpha_t\left.\nabla_\eta\tfrac12 e_t(\eta)^2
+                                     \right|_{\eta=\eta_t}\right].
+\end{align}
+Here $\mathcal E$ is an admissible parameter set; differentiate through the
+model and through $W_t$'s state argument where differentiable, while keeping
+the parameters defining $W_t$ fixed. A prediction-error term or prior can
+regularize this update: a scalar value discrepancy does not identify all
+model errors. Optionally fit a learned local value correction using
+\[
+ \phi_{t+1}=\phi_t-\beta_t\nabla_\phi
+       \tfrac12\bigl(c_\phi(x_t)-\operatorname{stopgrad}(d_t)\bigr)^2.
+\]
+Then $V_{M,t}^N(x_t)+c_\phi(x_t)$ approximates the observed one-step
+Bellman target $\ell_t+\gamma W_t(x_{t+1})$ on the sampled MPC policy.
+This local correction alone is not a learned full plant-return value;
+changing the twin changes its training targets.
+
+\item \textbf{Repeat online.} Set
+\[
+ t\leftarrow t+1,\qquad
+ u_t^*=\pi_{M,\eta_t}^N(x_t),
+\]
+re-solving under the updated twin before applying the next action.
+Noise and approximate solves can produce nonzero residuals even with
+correct dynamics; stochastic models require expected continuation values.
+The learning rule by itself provides no stability or constraint-satisfaction
+guarantee for the adapted controller.
+\end{enumerate}
+
+
+\section*{Residual reinforcement learning}
+Rather than assuming that the residual correction learned before a twin update constitutes an optimal control correction, the action-value function learned from experimental interactions can be used to determine whether the action proposed by the updated MPC can still be improved. Let $Q_{\mathrm{plant}}(\bm{z},\bm{u})$ denote the expected discounted experimental cost associated with applying action $\bm{u}$ in state $\bm{z}$ and subsequently following the current control policy. After solving the MPC problem, the nominal action is
+
+\begin{equation}
+	\bm{u}_{\mathrm{MPC},k}
+	=
+	\pi_{\mathrm{MPC}}
+	(\bm{z}_k;\bm{\theta}).
+\end{equation}
+
+The local sensitivity of the experimental cost with respect to the control action can then be evaluated at the MPC solution:
+
+\begin{equation}
+	\bm{g}_{Q,k}
+	=
+	\left.
+	\nabla_{\bm{u}}
+	Q_{\mathrm{plant}}(\bm{z}_k,\bm{u})
+	\right|_{\bm{u}=\bm{u}_{\mathrm{MPC},k}}.
+\end{equation}
+
+A first-order expansion around the MPC action gives
+
+\begin{equation}
+	Q_{\mathrm{plant}}
+	(\bm{z}_k,\bm{u}_{\mathrm{MPC},k}
+	+\Delta\bm{u})
+	\simeq
+	Q_{\mathrm{plant}}
+	(\bm{z}_k,\bm{u}_{\mathrm{MPC},k})
+	+
+	\bm{g}_{Q,k}^{\top}\Delta\bm{u}.
+\end{equation}
+
+Since $Q_{\mathrm{plant}}$ represents a cost-to-go, a local performance-improving residual action is consequently obtained in the direction opposite to the action-value gradient:
+
+\begin{equation}
+	\Delta\bm{u}_{\mathrm{RL},k}
+	=
+	-\eta_k
+	\bm{g}_{Q,k},
+\end{equation}
+
+where $\eta_k>0$ determines the magnitude of the correction. To preserve actuator constraints and limit the authority of the learned component, the correction is bounded before being applied:
+
+\begin{equation}
+	\Delta\bm{u}_{\mathrm{RL},k}
+	=
+	\operatorname{clip}
+	\left(
+	-\eta_k
+	\left.
+	\nabla_{\bm{u}}
+	Q_{\mathrm{plant}}(\bm{z}_k,\bm{u})
+	\right|_{\bm{u}=\bm{u}_{\mathrm{MPC},k}},
+	\Delta\bm{u}_{\min},
+	\Delta\bm{u}_{\max}
+	\right).
+\end{equation}
+
+The resulting control action is therefore
+
+\begin{equation}
+	\bm{u}_k
+	=
+	\bm{u}_{\mathrm{MPC},k}
+	+
+	\Delta\bm{u}_{\mathrm{RL},k}.
+\end{equation}
+
+This formulation gives the critic a different role from directly replacing the MPC policy. The MPC provides a physically informed and constraint-aware nominal action, while the learned action-value function evaluates, from experimental experience, whether a local modification of this action is expected to reduce the closed-loop cost. In particular,
+
+\begin{equation}
+	\left.
+	\nabla_{\bm{u}}
+	Q_{\mathrm{plant}}(\bm{z},\bm{u})
+	\right|_{\bm{u}=\bm{u}_{\mathrm{MPC}}}
+	\simeq \bm{0}
+\end{equation}
+
+indicates that the MPC action is locally stationary according to the experimentally learned value function, whereas a persistent non-zero gradient indicates a systematic direction in which the experimental data suggest that the MPC action can be improved.
+
+When the physical twin is updated, the MPC action is recomputed using the new model parameters before evaluating the action-value gradient. Consequently, the residual correction is not inherited from the previous MPC--RL controller. Instead, it is reevaluated relative to the new model-based action:
+
+\begin{equation}
+	\Delta\bm{u}_{\mathrm{RL}}^{+}
+	=
+	-\eta
+	\left.
+	\nabla_{\bm{u}}
+	Q_{\mathrm{plant}}(\bm{z},\bm{u})
+	\right|_{
+		\bm{u}=
+		\pi_{\mathrm{MPC}}(\bm{z};\bm{\theta}^{+})
+	}.
+\end{equation}
+
+This distinction avoids assuming that the previous RL correction had converged or represented a perfect compensation of the model error. Instead, each update of the physical twin changes the point at which the experimentally learned value function is interrogated. As the physical model improves, the MPC solution is expected to move toward actions associated with lower experimental cost, thereby reducing the systematic residual correction required from the learned component.
+
+\section*{Extension to the Hierarchical Lift--LQR Architecture}
+
+In the hierarchical controller considered here, the MPC does not directly
+contain the aerodynamic digital twin. Instead, it operates in a virtual-control
+space. The MPC predicts a desired lift sequence $L^\star$ using the translational
+dynamics
+\[
+F=ma,
+\]
+while a lower-level LQR uses the aerodynamic twin to determine the angle of
+attack $\alpha$ required to realize the requested lift:
+\[
+\mathrm{MPC}
+\;\longrightarrow\;
+L^\star
+\;\longrightarrow\;
+\mathrm{LQR/twin}
+\;\longrightarrow\;
+\alpha
+\;\longrightarrow\;
+\mathrm{plant}.
+\]
+
+Consequently, a low MPC trajectory cost is not sufficient to guarantee good
+experimental performance. A lift sequence may be optimal in the virtual
+$F=ma$ model while being poorly realizable by the physical system because the
+twin maps the requested lift to an angle of attack that does not produce the
+expected experimental lift.
+
+The MPC objective can therefore be augmented as
+\[
+J_{\mathrm{MPC}}
+=
+J_{\mathrm{traj}}
++
+\lambda J_{\mathrm{real}},
+\]
+where $J_{\mathrm{traj}}$ measures the predicted trajectory performance in
+virtual-control space and $J_{\mathrm{real}}$ penalizes the expected
+discrepancy between the twin-predicted and experimentally observed consequence
+of requesting $L^\star$. In value space, this correction may be constructed
+from
+\[
+\Delta V(x,L^\star)
+=
+V_{\mathrm{plant}}(x,L^\star)
+-
+V_{\mathrm{twin}}(x,L^\star),
+\]
+with the sign chosen consistently according to whether $V$ represents reward
+or cost.
+
+The role of learning is therefore not to replace the MPC dynamics by an
+aerodynamic model. Rather, it informs the virtual-control MPC about the
+\emph{experimental realizability} of its requested lift:
+\[
+\Delta V
+\;\longrightarrow\;
+J_{\mathrm{real}}
+\;\longrightarrow\;
+\mathrm{MPC}
+\;\longrightarrow\;
+L^\star.
+\]
+The MPC is thus encouraged to select lift references that are simultaneously
+trajectory-optimal and reliably realizable through the
+twin--LQR--plant chain. This provides a value-space coupling between the
+high-level virtual-control planner and the lower-level aerodynamic realization
+without embedding the aerodynamic twin directly inside the MPC.
+```
+\subsection{Reinforcement-twinned MPC}
+\label{sec_RT}
+
+The proposed reinforcement-twinned MPC framework combines model-based predictive control with data-driven adaptation of both the physical twin and the control policy. The main motivation is that discrepancies between the model and the experimental system can originate from several sources, including uncertain aerodynamic parameters, unmodelled dynamics, finite prediction horizons, and measurement noise. Consequently, a control correction learned from experimental interaction should not automatically be interpreted as evidence of a physical modelling error.
+
+The framework therefore separates adaptation into two complementary timescales. On the fast timescale, a reinforcement-learning component improves the control performance by learning a bounded residual correction to the nominal action proposed by MPC. On the slower timescale, the physical twin is updated only from experimental discrepancies that are sufficiently repeatable and identifiable given the uncertainty of the force measurements.
+
+Let the nominal MPC policy associated with the current twin parameters $\bm{\theta}$ be denoted by
+\begin{equation}
+	\bm{u}_{\mathrm{MPC},k}
+	=
+	\pi_{\mathrm{MPC}}
+	(\bm{z}_k;\bm{\theta}),
+\end{equation}
+where $\bm{z}_k$ denotes the information available to the controller, including the estimated system state and reference. A residual policy $\pi_{\mathrm{RL}}$ provides a bounded correction,
+\begin{equation}
+	\delta\bm{u}_{\mathrm{RL},k}
+	=
+	\pi_{\mathrm{RL}}(\bm{z}_k;\bm{\phi}),
+\end{equation}
+such that the requested control is
+\begin{equation}
+	\bm{u}_k
+	=
+	\bm{u}_{\mathrm{MPC},k}
+	+
+	\bm{\beta}_k\odot
+	\delta\bm{u}_{\mathrm{RL},k},
+\end{equation}
+where $\bm{\beta}_k$ limits the authority of the learned correction. The resulting action is subsequently projected onto the admissible actuator set before being applied to the experimental system.
+
+Importantly, the residual policy is not assumed to estimate the error of the physical twin. A learned correction may contain contributions associated with model mismatch, MPC horizon truncation, imperfect cost tuning, insufficient RL convergence, or experimental variability. Symbolically, one may interpret
+\begin{equation}
+	\delta\bm{u}_{\mathrm{RL}}
+	=
+	\delta\bm{u}_{\mathrm{model}}
+	+
+	\delta\bm{u}_{\mathrm{control}}
+	+
+	\delta\bm{u}_{\mathrm{learning}},
+\end{equation}
+although these components are not directly observable. The role of reinforcement learning is therefore to improve closed-loop performance rather than to identify physical parameters.
+
+The physical twin is instead adapted independently using batches of experimental measurements. Because the force measurements exhibit substantial fluctuations, individual force residuals are not interpreted directly as model errors. Model updates are inferred from repeated or temporally aggregated responses, with the measurement variability used to weight the confidence assigned to the experimental evidence. The resulting parameter update is accepted only when the identified change is supported by independent experimental data.
+
+Consider an accepted update of the twin,
+\begin{equation}
+	\bm{\theta}^{-}
+	\rightarrow
+	\bm{\theta}^{+}.
+\end{equation}
+The corresponding MPC policy generally changes according to
+\begin{equation}
+	\Delta\bm{u}_{\mathrm{MPC}}(\bm{z})
+	=
+	\pi_{\mathrm{MPC}}(\bm{z};\bm{\theta}^{+})
+	-
+	\pi_{\mathrm{MPC}}(\bm{z};\bm{\theta}^{-}).
+\end{equation}
+This difference quantifies the change in control action that results specifically from the newly identified physical model. It should not, however, be assumed to equal the model-related component of the previously learned RL correction.
+
+In particular, forcing the new residual policy to exactly reproduce the previous combined controller would implicitly assume that the previous RL policy had converged to an optimal correction. This assumption is generally unjustified during learning. Instead, preservation of the previous action is used only as a temporary \emph{bumpless-transfer} condition when the twin is updated. Immediately after an update, a residual correction can be initialized such that
+\begin{equation}
+	\delta\bm{u}_{\mathrm{RL}}^{+}(\bm{z})
+	\simeq
+	\delta\bm{u}_{\mathrm{RL}}^{-}(\bm{z})
+	+
+	\pi_{\mathrm{MPC}}(\bm{z};\bm{\theta}^{-})
+	-
+	\pi_{\mathrm{MPC}}(\bm{z};\bm{\theta}^{+}),
+\end{equation}
+thereby avoiding an abrupt change in the command applied to the experiment. This relation defines an initialization rather than a target policy: reinforcement learning subsequently remains free to improve the combined controller.
+
+More generally, continuity can be introduced as a temporary regularization term during the first learning updates following a twin adaptation:
+\begin{equation}
+	\mathcal{L}_{\mathrm{RL}}
+	=
+	\mathcal{L}_{\mathrm{perf}}
+	+
+	\lambda_{\mathrm{cont}}
+	\mathcal{L}_{\mathrm{cont}},
+\end{equation}
+with
+\begin{equation}
+	\mathcal{L}_{\mathrm{cont}}
+	=
+	\sum_{\bm{z}_i\in\mathcal{D}}
+	w_i
+	\left\|
+	\pi_{\mathrm{MPC}}(\bm{z}_i;\bm{\theta}^{+})
+	+
+	\pi_{\mathrm{RL}}(\bm{z}_i;\bm{\phi})
+	-
+	\pi_{\mathrm{old}}(\bm{z}_i)
+	\right\|^2.
+\end{equation}
+Here $\mathcal{L}_{\mathrm{perf}}$ is the reinforcement-learning objective associated with actual closed-loop performance, whereas $\mathcal{L}_{\mathrm{cont}}$ only limits abrupt policy changes. The coefficient $\lambda_{\mathrm{cont}}$ is progressively reduced as new experimental experience is collected, such that the previous controller does not become a permanent learning target. The weights $w_i$ can additionally reflect the experimental confidence associated with different regions of the operating domain.
+
+This formulation establishes an asymmetric exchange of information between the two learning processes. Reinforcement learning can rapidly compensate for deficiencies that affect closed-loop performance without requiring their physical origin to be identified. Conversely, only persistent and experimentally identifiable discrepancies are transferred to the physical twin. Following a successful twin update, the MPC incorporates the newly identified physics directly, while the residual policy continues learning the remaining control discrepancy.
+
+The resulting adaptation cycle can therefore be summarized as
+\begin{equation}
+	\boxed{
+		\begin{aligned}
+			&\text{MPC prediction}
+			\rightarrow
+			\text{bounded RL compensation}
+			\rightarrow
+			\text{experimental interaction}
+			\\
+			&\rightarrow
+			\text{statistical model identification}
+			\rightarrow
+			\text{twin update}
+			\rightarrow
+			\text{bumpless policy transfer}
+			\rightarrow
+			\text{continued RL improvement}.
+	\end{aligned}}
+\end{equation}
+
+This separation is particularly important for the present experiment because the force measurements are sufficiently noisy that instantaneous plant--model discrepancies cannot reliably be attributed to errors in the aerodynamic model. The reinforcement component can nevertheless exploit repeatable performance information, while the slower twin-adaptation loop requires stronger statistical evidence before modifying the physical model. In this way, the data-driven component acts both as a performance-enhancing residual controller and as an indicator of operating regions where the current physical twin may be insufficient, without assuming that every learned control correction corresponds to a physical modelling error.
+
+\end{document}

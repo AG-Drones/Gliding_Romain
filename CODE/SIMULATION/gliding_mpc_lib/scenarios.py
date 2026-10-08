@@ -27,7 +27,7 @@ class ObstacleCourse:
     initial_height_m: float = 10.0
     initial_speed_m_s: float = 7.0
     fixed_fan_duty_percent: float | None = 35.0
-    height_half_range_m: float = 2.0
+    height_half_range_m: float = 3.0
     vehicle_radius_m: float = 0.05
     safety_margin_m: float = 0.08
     maximum_vertical_speed_m_s: float = 12
@@ -36,7 +36,7 @@ class ObstacleCourse:
     # (horizontal position, height relative to the initial position).
     reference_points: tuple = (
         (0.0, 0.0), (3.0, -0.10), (6.0, -0.50),
-        (9.0, -0.45), (12.0, -0.90), (15.0, -1.30),
+        (9.0, -0.45), (12.0, -0.90), (15.0, -2.30),
     )
     obstacles: tuple = (
         Obstacle(3.0, -0.42), Obstacle(6.0, -0.18),

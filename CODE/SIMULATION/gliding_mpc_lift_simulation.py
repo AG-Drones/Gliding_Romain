@@ -89,7 +89,7 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
         if tracker is None:
             state, lift, drag, alpha = advance(state, reference, actual_wind)
         else:
-            state, lift, drag, alpha, diagnostics = tracker.step(state,reference,actual_wind)
+            state, lift, drag, alpha, diagnostics = tracker.step(state,reference,actual_wind,std=0)
             for key,value in diagnostics.items():
                 history[key].append(value)
         previous_lift = lift

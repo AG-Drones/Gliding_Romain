@@ -1,0 +1,51 @@
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+t=0.00 s: lift=0.2569 N, MPC=6.238 s, iterations=40, constraint_violation=0, line_search_failed=False
+t=0.20 s: lift=0.2677 N, MPC=0.295 s, iterations=15, constraint_violation=1.25e-07, line_search_failed=False
+t=0.40 s: lift=0.3396 N, MPC=0.291 s, iterations=17, constraint_violation=3.69e-10, line_search_failed=False
+t=0.60 s: lift=0.3660 N, MPC=0.162 s, iterations=4, constraint_violation=1.11e-15, line_search_failed=False
+t=0.80 s: lift=0.3768 N, MPC=0.167 s, iterations=5, constraint_violation=0, line_search_failed=False
+t=1.00 s: lift=-0.0101 N, MPC=0.190 s, iterations=8, constraint_violation=0, line_search_failed=False
+t=1.20 s: lift=0.2908 N, MPC=0.188 s, iterations=8, constraint_violation=0, line_search_failed=False
+t=1.40 s: lift=0.3349 N, MPC=0.150 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=1.60 s: lift=0.3332 N, MPC=0.169 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=1.80 s: lift=0.2749 N, MPC=0.145 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=2.00 s: lift=0.2673 N, MPC=0.201 s, iterations=5, constraint_violation=0, line_search_failed=False
+t=2.20 s: lift=0.2934 N, MPC=0.153 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=2.40 s: lift=0.3027 N, MPC=0.187 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=2.60 s: lift=0.2949 N, MPC=0.152 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=2.80 s: lift=0.3091 N, MPC=0.180 s, iterations=5, constraint_violation=0, line_search_failed=False
+t=3.00 s: lift=0.3179 N, MPC=0.166 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=3.20 s: lift=0.3197 N, MPC=0.163 s, iterations=5, constraint_violation=0, line_search_failed=False
+Lift MPC: 672 steps in 14.05 s; x=15.00 m, h=8.72 m; outcome=finished.
+SUMMARY 1.2 finished [15.000814    8.723972    3.2825828  -0.15161468] max_vz 0.9995826 converged 17 17
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+t=0.00 s: lift=0.2061 N, MPC=2.500 s, iterations=17, constraint_violation=0, line_search_failed=False
+t=0.20 s: lift=0.3613 N, MPC=0.558 s, iterations=34, constraint_violation=6.34e-07, line_search_failed=False
+t=0.40 s: lift=0.2209 N, MPC=0.254 s, iterations=15, constraint_violation=0, line_search_failed=False
+t=0.60 s: lift=0.4051 N, MPC=0.216 s, iterations=12, constraint_violation=0, line_search_failed=False
+t=0.80 s: lift=0.5278 N, MPC=0.272 s, iterations=18, constraint_violation=0, line_search_failed=False
+t=1.00 s: lift=-0.0816 N, MPC=0.213 s, iterations=11, constraint_violation=1.25e-14, line_search_failed=False
+t=1.20 s: lift=0.0726 N, MPC=0.212 s, iterations=13, constraint_violation=0, line_search_failed=False
+t=1.40 s: lift=0.5196 N, MPC=0.151 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=1.60 s: lift=0.4346 N, MPC=0.149 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=1.80 s: lift=0.2399 N, MPC=0.154 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=2.00 s: lift=0.2305 N, MPC=0.194 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=2.20 s: lift=0.2616 N, MPC=0.177 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=2.40 s: lift=0.2857 N, MPC=0.172 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=2.60 s: lift=0.3124 N, MPC=0.171 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=2.80 s: lift=0.3054 N, MPC=0.174 s, iterations=5, constraint_violation=0, line_search_failed=False
+t=3.00 s: lift=0.2859 N, MPC=0.152 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=3.20 s: lift=0.2886 N, MPC=0.207 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=3.40 s: lift=0.2925 N, MPC=0.151 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=3.60 s: lift=0.3100 N, MPC=0.180 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=3.80 s: lift=0.3057 N, MPC=0.189 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=4.00 s: lift=0.3097 N, MPC=0.207 s, iterations=6, constraint_violation=0, line_search_failed=False
+t=4.20 s: lift=0.3050 N, MPC=0.164 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=4.40 s: lift=0.3015 N, MPC=0.172 s, iterations=2, constraint_violation=0, line_search_failed=False
+t=4.60 s: lift=0.3026 N, MPC=0.184 s, iterations=2, constraint_violation=0, line_search_failed=False
+Lift MPC: 950 steps in 12.81 s; x=14.63 m, h=8.72 m; outcome=no_forward_motion.
+SUMMARY 12.0 no_forward_motion [ 1.4627997e+01  8.7213545e+00 -1.7665910e-04 -2.6992591e-02] max_vz 2.1077943 converged 24 24

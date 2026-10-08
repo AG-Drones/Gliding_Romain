@@ -1,0 +1,14 @@
+CASE waypoint ideal
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+Lift MPC: 787 steps in 29.18 s; x=11.58 m, h=9.12 m; outcome=no_forward_motion.
+RESULT ideal no_forward_motion [ 1.1583571e+01  9.1232338e+00 -2.1243626e-03 -1.8009432e-02]
+CASE target LQR
+C:\Users\Administrator.TUDELL156\anaconda3\Lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator Ridge from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+MPC returned an infeasible plan: residual=0.00127
+Lift MPC: 100 steps in 14.85 s; x=2.80 m, h=10.13 m; outcome=infeasible_plan.
+LQR lift tracking RMSE: 0.01713 N
+RESULT target LQR infeasible_plan [ 2.7967105 10.131964   5.224165   0.3580752]
