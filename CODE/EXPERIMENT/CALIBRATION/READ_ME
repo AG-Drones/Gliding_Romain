@@ -1,0 +1,5 @@
+perform_calibration: 
+What? files to do the calibration on the testbench (taking measurement on the lc with calibration weights). 
+Use test_calibration_balance_v2.py for the standard calibration
+Use test_calibration_balance_vShort.py to recalibrate the calibration if it has drifted. Calibration is working but usually not used
+Ouput? data/CALIBRATION_XX: all the lc cell measurements and the hanged weights 
