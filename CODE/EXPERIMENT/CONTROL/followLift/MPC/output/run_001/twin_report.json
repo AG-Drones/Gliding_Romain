@@ -1,0 +1,39 @@
+{
+  "completed": true,
+  "stop_reason": "completed",
+  "polar": {
+    "accepted": true,
+    "reason": "validated lift update",
+    "n_samples": 68,
+    "n_train": 51,
+    "condition": 128.13692780653477,
+    "validation_rmse_before": 39.786975415016315,
+    "validation_rmse_after": 34.84195311506781,
+    "blend": 0.13128733470805712
+  },
+  "wing": {
+    "accepted": false,
+    "reason": "Serial timing uncertainty too large for wing bandwidth"
+  },
+  "polar_order": [
+    "1",
+    "x",
+    "x^2",
+    "z",
+    "x*z",
+    "z^2"
+  ],
+  "wing_order": [
+    "a0",
+    "a1",
+    "b0",
+    "b1"
+  ],
+  "theta_trim_rad": 0.14074950612669201,
+  "fan_tau_s": 1.6,
+  "fan_dead_time_s": 0.0,
+  "model_dt_s": 0.005,
+  "encoder_target_period_s": 0.005,
+  "reference_case": "original",
+  "force_unit": "gram-force"
+}

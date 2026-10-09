@@ -22,7 +22,6 @@ from jaxopt import LBFGS, LBFGSB
 
 CODE_DIR = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(CODE_DIR))
-print(CODE_DIR)
 from TOOLBOX.ENCODER.encoder import *
 from TOOLBOX.LOAD_CELLS.calibration import *
 from TOOLBOX.FAN_ARRAY.fan import *
@@ -224,7 +223,7 @@ print('============= \n T_f = {}, T_h = {} \n Estimated control every {} s \n nt
 # Include the different paths
 CALIBRATION_NUM_w = cal_nb
 CALIBRATION_NUM_p = cal_nb
-folder_out = str(HERE / 'output' / time.strftime('%Y%m%d_%H%M%S'))
+folder_out = str(HERE / 'output' )
 path_config = SimpleNamespace(
     folder_polar=str(CODE_ROOT /  'CALIBRATION/data/polar/' / f'polar_{CALIBRATION_NUM_p}') + '/',
     folder_weight=str(CODE_ROOT / 'CALIBRATION/data' / 'weight_output' / f'CALIBRATION_{CALIBRATION_NUM_w}') + '/',
