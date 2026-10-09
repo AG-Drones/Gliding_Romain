@@ -10,6 +10,8 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.interpolate import interp1d
+from pathlib import Path
+import sys
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -24,15 +26,16 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-from ENCODER.encoder import *
-from STEP_MOTOR.motor import *
-from LOAD_CELLS.calibration import *
-from FAN_ARRAY.fan import *
+CODE_DIR = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(CODE_DIR))
+print(CODE_DIR)
+from TOOLBOX.ENCODER.encoder import *
+from TOOLBOX.LOAD_CELLS.calibration import *
+from TOOLBOX.FAN_ARRAY.fan import *
+from TOOLBOX.FUNCTIONS.functionBank import *
+from TOOLBOX.UTILS.utils import *
 
-from FUNCTIONS.functionBank import *
-from MPC.UTILS.utils import *
-
-from MPC.reference_lift import L_ref_np, L_ref_jax
+from reference_lift import L_ref_np, L_ref_jax
 
 ##### COM SETTING
 # ENCODER
@@ -46,12 +49,16 @@ ser_fan = serial.Serial(PORT, 115200, timeout=1)
 calibration_number = 37
 
 
+# Path shortcuts
+HERE = Path(__file__).resolve().parent
+CODE_ROOT = HERE.parents[3]
+
 #### FOLDER
-folder_out              = './data_control/dqn/'
+folder_out              = './output_data/dqn/'
 folder_regression_model = './LOAD_CELLS/REGRESSION_MODEL/CALIBRATION_4/'
-folder_polar            = './DIOGENIS/polar_{}/'.format(calibration_number)
-folder_weight           = './Post processing/weight_output/CALIBRATION_{}/'.format(calibration_number)
-fodler_zeroEncoder      = './ZERO_ENCODER/'
+folder_polar            =  CODE_ROOT + '/CALIBRATION/data/polar/polar_{}/'.format(calibration_number)
+folder_weight           =  CODE_ROOT + '/CALIBRATION/data/weight_output/CALIBRATION_{}/'.format(calibration_number)
+fodler_zeroEncoder      =  CODE_ROOT + '/TOOLBOX/ZERO_ENCODER/'
 folder_controlActions   = './CONTROL_ACTIONS/'
 folder_agent            = './saved_RL_agent/'
 

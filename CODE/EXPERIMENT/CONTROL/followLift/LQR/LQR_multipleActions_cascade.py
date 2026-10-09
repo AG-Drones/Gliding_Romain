@@ -24,21 +24,30 @@ import joblib
 import matplotlib.pyplot as plt
 import numpy as np
 import serial
+from pathlib import Path
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../')))
-from ENCODER.encoder import *
-from STEP_MOTOR.motor import *
-from LOAD_CELLS.calibration import *
-from FAN_ARRAY.fan import *
-from FUNCTIONS.functionBank import *
-
-from UTILS.utils import (
+CODE_DIR = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(CODE_DIR))
+print(CODE_DIR)
+from TOOLBOX.ENCODER.encoder import *
+from TOOLBOX.LOAD_CELLS.calibration import *
+from TOOLBOX.FAN_ARRAY.fan import *
+from TOOLBOX.FUNCTIONS.functionBank import *
+from TOOLBOX.UTILS.utils import (
+    av_mat,
     rawToForce,
+    plotPolarsData,
+    computeCoeffPolar,
+    removeOutlierFilter,
     loadPolarData,
 )
 
 test_name = 'LQR_cascade_force_feedback'
+cal_nb = 37
 
+# Path shortcuts
+HERE = Path(__file__).resolve().parent
+CODE_ROOT = HERE.parents[2]
 
 def _original_L_ref_np(time_s):
     """The ``ref_2`` lift reference used by the original online MPC file."""
@@ -193,12 +202,16 @@ print(
 )
 
 # Include the different paths
-CALIBRATION_NUM_w = 37
-CALIBRATION_NUM_p = 37
-folder_out = '../MPC/CL_data/LQR/cascade_force_feedback/'
-path_config       = PathConfig(calibration_num_w = CALIBRATION_NUM_w, calibration_num_p = CALIBRATION_NUM_p,output=folder_out)
+CALIBRATION_NUM_w = cal_nb
+CALIBRATION_NUM_p = cal_nb
+folder_out = str(HERE / 'output_data' / time.strftime('%Y%m%d_%H%M%S'))
+path_config = SimpleNamespace(
+    folder_polar=str(CODE_ROOT /  'CALIBRATION/data/polar/' / f'polar_{CALIBRATION_NUM_p}') + '/',
+    folder_weight=str(CODE_ROOT / 'CALIBRATION/data' / 'weight_output' / f'CALIBRATION_{CALIBRATION_NUM_w}') + '/',
+    zero_encoder=str(CODE_ROOT / 'TOOLBOX/ZERO_ENCODER'))
 folder_polar  = path_config.folder_polar
-folder_weight = path_config.folder_weight  + 'lc_reduced/'
+folder_weight = path_config.folder_weight  + basis_type + '/'
+
 
 
 # Polar

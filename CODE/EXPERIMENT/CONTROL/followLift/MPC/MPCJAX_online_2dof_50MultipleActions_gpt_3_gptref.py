@@ -14,43 +14,20 @@ import serial
 
 import jax
 import jax.numpy as jnp
+jax.config.update("jax_enable_x64", False)
+#jax.config.update("jax_disable_jit", True)
+
 
 from jaxopt import LBFGS, LBFGSB
 
-from experiment_twin import initial_polar, fit_polar, fit_wing
-from twin_acquisition import EncoderRecorder, effective_duty_at
-
-# Use the existing bench drivers. Set GLIDING_BENCH_DRIVERS on the rig if its
-# drivers live elsewhere. No physical experiment is started by the fit helper.
-HERE = Path(__file__).resolve().parent
-CODE_ROOT = HERE.parents[2]
-DRIVER_ROOT = Path(os.environ.get(
-    'GLIDING_BENCH_DRIVERS', str(CODE_ROOT / 'EXPERIMENT' / 'gliding_rl')))
-sys.path.append(str(DRIVER_ROOT))
-
-from reference_lift import (
-    L_ref_np as _original_L_ref_np,
-    L_ref_jax as _original_L_ref_jax,
-)
-from UTILS.utils import *
-
-from ENCODER.encoder import *
-from LOAD_CELLS.calibration import *
-from FAN_ARRAY.fan import *
-from FUNCTIONS.functionBank import *
-
-test_name = 'MPC_fan_short_valley_then_ascent'
-
-
-action_dir = jnp.array([-1,-1,-1,-1,-1,-1,-1,0,1,1,1,1,1,1,1])
-action_n   = jnp.array([20,15,10,7,5,2,1,0,1,2,5,7,10,15,20])
-
-
-zero_ind_table = 3
-
- 
-#sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
-from UTILS.utils import (
+CODE_DIR = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(CODE_DIR))
+print(CODE_DIR)
+from TOOLBOX.ENCODER.encoder import *
+from TOOLBOX.LOAD_CELLS.calibration import *
+from TOOLBOX.FAN_ARRAY.fan import *
+from TOOLBOX.FUNCTIONS.functionBank import *
+from TOOLBOX.UTILS.utils import (
     av_mat,
     rawToForce,
     plotPolarsData,
@@ -59,9 +36,30 @@ from UTILS.utils import (
     loadPolarData,
 )
 
+from experiment_twin import initial_polar, fit_polar, fit_wing
+from twin_acquisition import EncoderRecorder, effective_duty_at
 
-jax.config.update("jax_enable_x64", False)
-#jax.config.update("jax_disable_jit", True)
+#### INPUTS
+test_name = 'MPC_fan_short_valley_then_ascent'
+cal_nb = 37
+basis_type = 'lc_reduced'
+reference_case = "original" # lift to be followed: orginal: used functions from the reference_lift file. short_valley_then_ascent: used the functions defined in this file
+
+# Path shortcuts
+HERE = Path(__file__).resolve().parent
+CODE_ROOT = HERE.parents[2]
+
+from reference_lift import (
+    L_ref_np as _original_L_ref_np,
+    L_ref_jax as _original_L_ref_jax,
+)
+
+
+# Discretised control action table 
+action_dir = jnp.array([-1,-1,-1,-1,-1,-1,-1,0,1,1,1,1,1,1,1]) # pulses
+action_n   = jnp.array([20,15,10,7,5,2,1,0,1,2,5,7,10,15,20]) # number of pulses
+
+zero_ind_table = 3
 
 
 #%% Config
@@ -114,7 +112,7 @@ alpha_max = np.deg2rad(15)
 
 # Reference used to expose the value of prediction.  "original" restores the
 # reference imported from reference_lift.py without requiring any other edits.
-reference_case = "original"
+
 
 reference_lift_base = 50.0
 reference_lift_low = 30.0
@@ -224,15 +222,15 @@ ncontrol_horizon = mpc_config.ncontrol_horizon
 print('============= \n T_f = {}, T_h = {} \n Estimated control every {} s \n ntick_control = {}, ntick = {} \n ============= '.format(tf,horizon_time,dT_sc_control,ncontrol_tick_horizon,ncontrol_horizon))
 
 # Include the different paths
-CALIBRATION_NUM_w = 37
-CALIBRATION_NUM_p = 37
-folder_out = str(HERE / 'CL_data' / 'gpt_ref_twin' / time.strftime('%Y%m%d_%H%M%S'))
+CALIBRATION_NUM_w = cal_nb
+CALIBRATION_NUM_p = cal_nb
+folder_out = str(HERE / 'output' / time.strftime('%Y%m%d_%H%M%S'))
 path_config = SimpleNamespace(
-    folder_polar=str(CODE_ROOT / 'calibration_data' / f'polar_{CALIBRATION_NUM_p}') + '/',
-    folder_weight=str(CODE_ROOT / 'calibration_data' / 'weight_output' / f'CALIBRATION_{CALIBRATION_NUM_w}') + '/',
-    zero_encoder=str(DRIVER_ROOT / 'ZERO_ENCODER'))
+    folder_polar=str(CODE_ROOT /  'CALIBRATION/data/polar/' / f'polar_{CALIBRATION_NUM_p}') + '/',
+    folder_weight=str(CODE_ROOT / 'CALIBRATION/data' / 'weight_output' / f'CALIBRATION_{CALIBRATION_NUM_w}') + '/',
+    zero_encoder=str(CODE_ROOT / 'TOOLBOX/ZERO_ENCODER'))
 folder_polar  = path_config.folder_polar
-folder_weight = path_config.folder_weight  + 'lc_reduced/'
+folder_weight = path_config.folder_weight  + basis_type + '/'
 
 
 # Coarsely identified from step responses
@@ -261,7 +259,6 @@ duty_cycle_list_noZero = np.array(duty_cycle_list[1:])
 nrepeat_wind         = 2
 remove_outlier_polar = True
 
-basis_type = 'lc_reduced'
 
 print(f'\n =========== \n Using {basis_type} \n=========== \n')
 
@@ -304,7 +301,6 @@ if initial_twin_file is not None:
 model_j = jnp.asarray(np.r_[polar_coeff, wing_coeff, 0.0], dtype=jnp.float32)
 
 ########### MPC lib ############################
-
 def unpack_step_action(motor_cmd):
     direction = action_dir[motor_cmd]
     npulses   = action_n[motor_cmd]
