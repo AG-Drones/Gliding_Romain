@@ -1,0 +1,281 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=22mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,bm,mathtools}
+\usepackage{booktabs,array}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\setlength{\parskip}{0.35em}
+
+\newcommand{\bb}{\bullet}
+\newcommand{\wb}{\circ}
+\newcommand{\vx}{\bm{x}}
+\newcommand{\vu}{\bm{u}}
+\newcommand{\vz}{\bm{z}}
+\newcommand{\thp}{\bm{\theta}_p}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\T}{\mathcal T}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\title{What is $V^{\bb}$?\\
+\large On the observability of the plant value in value-space reinforcement twinning}
+\author{Working note --- VKI, September 2026\\ \normalsize companion to \emph{Reinforcement Twinning in Value Space}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The value-space formulation of reinforcement twinning calibrates the twin's model-predictive cost-to-go against ``the plant's value function.'' The objection this note addresses is that the value of a state is defined through a minimization over all future actions, which cannot be observed from a single trajectory, so that the plant-side quantity of the calibration would not be available --- unlike the policy-space formulation, in which the plant return of a given policy is measured directly. The note shows that the objection applies to the optimal value $V^{\bb\star}$ but not to the object the construction uses, which is the value $V^{\bb}_{\mu}$ of the control law actually deployed. That quantity involves an expectation over the exogenous input only, is sampled without bias by the realized cost-to-go from every visited state, and stands to the twin's cost-to-go in exactly the relation that the plant return stands to the twin return in policy space: optimization is performed on the twin, evaluation on the plant. The reason the value of the deployed law suffices is the rollout property of dynamic programming --- a lookahead minimization whose terminal cost is the value of a base policy yields a policy no worse than the base --- which is stated and proved, and illustrated on the linear-quadratic problem, where the construction reduces to a classical policy-iteration scheme with a data-estimated Lyapunov solution and the twin's Lyapunov solution as prior mean. The note closes with the sources of discrepancy the residual must absorb, the estimation of the realized cost-to-go, and the limitations that remain.
+\end{abstract}
+
+\section{The objection}
+
+In the policy-space instance of reinforcement twinning (RT), the calibration
+\begin{equation}
+  R^{\bb}(\bm\theta_\pi) = \gamma_0 + \gamma_1\,R^{\wb}(\bm\theta_\pi) + \delta(\bm\theta_\pi) + \varepsilon
+  \label{eq:rt_policy}
+\end{equation}
+is unproblematic because both sides are obtained by the same operation: run the policy $\bm\theta_\pi$ on the twin and on the plant, sum the stage costs. Neither side involves a choice among actions; the policy makes the choice.
+
+The value-space instance proposed the analogue
+\begin{equation}
+  V^{\bb}(\vx) = \gamma_0 + \gamma_1\,J^{\wb}_H(\vx;\thp) + \delta(\vx) + \varepsilon,
+  \label{eq:rt_value_naive}
+\end{equation}
+with $J^{\wb}_H$ the optimal finite-horizon cost-to-go computed by the model-predictive controller (MPC) on the twin. The objection is the following. The value of a state, as ordinarily defined, is
+\begin{equation}
+  V^{\bb\star}(\vx) = \min_{\vu_0,\vu_1,\ldots}\ \E\Big[\sum_{k\ge0}\gamma^k\ell(\vx_k,\vu_k)\,\Big|\,\vx_0=\vx\Big],
+  \label{eq:vstar}
+\end{equation}
+a minimization over every future action sequence. A single trajectory on the plant realizes one such sequence, and says nothing about the others. Hence $V^{\bb\star}(\vx)$ is not observed, and \eqref{eq:rt_value_naive} has no plant-side datum.
+
+The objection is correct as stated. It is also not an objection to the construction, because \eqref{eq:rt_value_naive} was written with the wrong symbol on the left. The remainder of the note makes this precise.
+
+\section{Three value functions, and what each one integrates over}
+
+Let the plant be $\vx_{k+1}=f^{\bb}(\vx_k,\vu_k,\vz_k)$ with exogenous input $\vz_k\sim\mathcal P_z$, stage cost $\ell\ge0$ and discount $\gamma\in(0,1]$. A \emph{policy} is a map $\mu:\mathcal X\to\mathcal U$; all policies considered here are deterministic. Three functions of the state are in play, and they differ in what is minimized and what is averaged.
+
+\begin{definition}[Value of a policy]
+For a fixed policy $\mu$,
+\begin{equation}
+  V^{\bb}_{\mu}(\vx) = \E_{\vz_{0:\infty}}\Big[\sum_{k\ge0}\gamma^k\,\ell\big(\vx_k,\mu(\vx_k)\big)\,\Big|\,\vx_0=\vx,\ \vx_{k+1}=f^{\bb}(\vx_k,\mu(\vx_k),\vz_k)\Big].
+  \label{eq:vmu}
+\end{equation}
+\end{definition}
+The only randomness is the exogenous input. No minimization appears: the actions are determined by $\mu$. This is the object of \emph{policy evaluation}.
+
+\begin{definition}[Action value of a policy]
+$Q^{\bb}_{\mu}(\vx,\vu) = \ell(\vx,\vu) + \gamma\,\E_{\vz}\big[V^{\bb}_{\mu}\big(f^{\bb}(\vx,\vu,\vz)\big)\big]$: the cost of taking $\vu$ now and following $\mu$ afterwards.
+\end{definition}
+
+\begin{definition}[Optimal value]
+$V^{\bb\star}(\vx)=\min_{\mu}V^{\bb}_{\mu}(\vx)$, equivalently \eqref{eq:vstar}. It satisfies the Bellman equation $V^{\bb\star}=\T V^{\bb\star}$ with
+\begin{equation}
+  \begin{aligned}
+  (\T V)(\vx) &= \min_{\vu}\Big\{\ell(\vx,\vu)+\gamma\,\E_{\vz}\big[V(f^{\bb}(\vx,\vu,\vz))\big]\Big\},\\
+  (\T_\mu V)(\vx) &= \ell(\vx,\mu(\vx))+\gamma\,\E_{\vz}\big[V(f^{\bb}(\vx,\mu(\vx),\vz))\big].
+  \end{aligned}
+  \label{eq:bellman_ops}
+\end{equation}
+$V^{\bb}_\mu$ is the fixed point of $\T_\mu$; $V^{\bb\star}$ is the fixed point of $\T$.
+\end{definition}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & minimizes over actions & averages over $\vz$ & observable by rollout \\
+\midrule
+$V^{\bb}_\mu(\vx)$ & no (actions fixed by $\mu$) & yes & \textbf{yes}: run $\mu$ from $\vx$, sum the cost \\
+$Q^{\bb}_\mu(\vx,\vu)$ & no (first action given, then $\mu$) & yes & yes, at the $(\vx,\vu)$ pairs taken \\
+$V^{\bb\star}(\vx)$ & yes, over all futures & yes & \textbf{no} \\
+\bottomrule
+\end{tabular}
+\caption{What each value function integrates over. The objection of Section~1 applies to the third row only.}
+\label{tab:three}
+\end{table}
+
+Table~\ref{tab:three} is the whole point in compressed form. ``The value of a state integrates over all possible actions'' is true of $V^{\bb\star}$ and false of $V^{\bb}_\mu$. The construction uses $V^{\bb}_\mu$.
+
+\section{Which value the calibration uses, and why it is observed}
+
+Let $\mu^{\wb}$ denote the twin-based MPC law: at state $\vx$, solve
+\begin{equation}
+  J^{\wb}_H(\vx;\thp) = \min_{\vu_{0:H-1}}\ \sum_{k=0}^{H-1}\gamma^k\ell(\hat\vx_k,\vu_k)+\gamma^H V_T(\hat\vx_H),
+  \qquad \hat\vx_0=\vx,\ \hat\vx_{k+1}=f^{\wb}(\hat\vx_k,\vu_k,\hat\vz_k;\thp),
+  \label{eq:mpc}
+\end{equation}
+and apply $\mu^{\wb}(\vx)=\vu_0^\star$. The minimization over actions in \eqref{eq:mpc} is performed on the twin, by the solver, with the twin's dynamics; it is the twin-side analogue of the Bayesian-optimization search over $\bm\theta_\pi$ in policy space.
+
+The plant is then driven by $\mu^{\wb}$ and visits $\vx_0,\vx_1,\ldots$ with measured stage costs $\ell^{\bb}_k$. From each visited state the \emph{realized cost-to-go} is
+\begin{equation}
+  G_i = \sum_{k\ge i}\gamma^{k-i}\,\ell^{\bb}_k .
+  \label{eq:G}
+\end{equation}
+
+\begin{proposition}[The realized cost-to-go is an unbiased sample of the deployed law's value]
+Let the plant be driven by a fixed deterministic policy $\mu$ and let $\vx_i$ be the state at step $i$. Then, conditionally on $\vx_i$ and on the policy,
+\begin{equation}
+  \E\big[G_i\,\big|\,\vx_i\big] = V^{\bb}_\mu(\vx_i).
+\end{equation}
+\end{proposition}
+\begin{proof}
+By construction $\vx_{k+1}=f^{\bb}(\vx_k,\mu(\vx_k),\vz_k)$ for $k\ge i$, so the trajectory from $\vx_i$ is a realization of the process in \eqref{eq:vmu} started at $\vx_i$ with the exogenous sequence $\vz_{i:\infty}$. Taking the expectation over $\vz_{i:\infty}$ conditionally on $\vx_i$ gives \eqref{eq:vmu}; the Markov property makes the conditioning on the past before $i$ irrelevant.
+\end{proof}
+
+The proposition is elementary, and it is the entire answer to the objection: $V^{\bb}_{\mu^{\wb}}$ is observed on the plant in the same sense that $R^{\bb}(\bm\theta_\pi)$ is --- by running the law and adding up the cost --- with the single difference that a sample is obtained at every visited state rather than only at the initial one. Indeed $R^{\bb}(\bm\theta_\pi)=G_0$ for the trajectory generated by $\bm\theta_\pi$.
+
+The corrected calibration is therefore
+\begin{equation}
+  \boxed{\;V^{\bb}_{\mu^{\wb}}(\vx) = \gamma_0 + \gamma_1\,J^{\wb}_H(\vx;\thp) + \delta(\vx) + \varepsilon,\;}
+  \label{eq:rt_value}
+\end{equation}
+fitted from the pairs $\big(J^{\wb}_H(\vx_i;\thp),\,G_i\big)$. The subscript $\mu^{\wb}$ is not decoration: it says that the plant-side quantity is the closed-loop cost of the law that was deployed, and it is what makes \eqref{eq:rt_value} the exact structural analogue of \eqref{eq:rt_policy}.
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}p{0.27\textwidth}p{0.34\textwidth}p{0.34\textwidth}@{}}
+\toprule
+ & policy space & value space \\
+\midrule
+the control law & $\bm\theta_\pi$, fixed for an episode & $\mu^{\wb}$, fixed while the twin is fixed \\
+where the search over actions happens & on the twin: BO over $\bm\theta_\pi$, counterfactual rollouts & on the twin: the MPC solve \eqref{eq:mpc} at each state \\
+twin-side datum & $R^{\wb}(\bm\theta_\pi)$ & $J^{\wb}_H(\vx_i;\thp)$ \\
+plant-side datum & $R^{\bb}(\bm\theta_\pi)$: run once, sum the cost & $G_i$: run once, sum the cost from $\vx_i$ \\
+what the plant is asked & ``what did $\bm\theta_\pi$ cost?'' & ``what did $\mu^{\wb}$ cost from here?'' \\
+what the plant is never asked & ``what is the best $\bm\theta_\pi$?'' & ``what is the best action from here?'' \\
+\bottomrule
+\end{tabular}
+\caption{The correspondence. In both columns, optimization is performed on the twin and evaluation on the plant.}
+\label{tab:correspondence}
+\end{table}
+
+\section{Why the value of the deployed law is enough}
+
+The natural follow-up is: if the plant only ever tells us the value of the law we are already running, how does anything improve? The answer is the rollout property, which is the mechanism of policy iteration~\cite{bertsekas2019rloc,bertsekas2024unified}.
+
+\begin{lemma}[Monotonicity]
+If $V\le V'$ pointwise, then $\T V\le\T V'$ and $\T_\mu V\le\T_\mu V'$ for every $\mu$. Moreover $\T V\le\T_\mu V$ for every $V$ and $\mu$, with equality when $\mu$ attains the minimum in \eqref{eq:bellman_ops} at $V$.
+\end{lemma}
+\begin{proof}
+Both operators are of the form ``cost plus $\gamma$ times a positive linear functional of $V$,'' and a minimum of such expressions over $\vu$ preserves the ordering. The second statement is the definition of the minimum.
+\end{proof}
+
+\begin{proposition}[Lookahead with the base policy's value as terminal cost improves on the base policy]
+Consider deterministic dynamics or, in the stochastic case, a lookahead that re-optimizes at every step within the horizon. Let $\mu$ be any policy with finite value $V_\mu$, and let $\mu'$ be the $h$-step lookahead policy with terminal cost $V_\mu$:
+\begin{equation}
+  \mu'(\vx) = \text{first action of } \argmin_{\vu_{0:h-1}}\ \E\Big[\sum_{k=0}^{h-1}\gamma^k\ell(\vx_k,\vu_k)+\gamma^h V_\mu(\vx_h)\Big].
+  \label{eq:lookahead_policy}
+\end{equation}
+Then $V_{\mu'}\le V_\mu$ pointwise.
+\end{proposition}
+\begin{proof}
+Write $\tilde V=\T^{h-1}V_\mu$. Since $V_\mu=\T_\mu V_\mu\ge\T V_\mu$ by the lemma, applying $\T^{h-1}$ (monotone) gives $\T^{h}V_\mu\le\T^{h-1}V_\mu$, that is, $\T\tilde V\le\tilde V$. The policy $\mu'$ in \eqref{eq:lookahead_policy} is by construction the policy attaining $\T^{h}V_\mu=\T(\T^{h-1}V_\mu)=\T\tilde V$ at its first step, so $\T_{\mu'}\tilde V=\T\tilde V\le\tilde V$. Applying $\T_{\mu'}$ repeatedly and using monotonicity, $\T_{\mu'}^{\,n}\tilde V\le\tilde V$ for all $n$; the left side converges to the fixed point $V_{\mu'}$ (by contraction for $\gamma<1$; for $\gamma=1$ under the usual assumption that $\mu'$ is a proper, i.e.\ stabilizing, policy). Hence $V_{\mu'}\le\tilde V\le\ldots\le\T V_\mu\le V_\mu$.
+\end{proof}
+
+The proposition says that the terminal cost in a lookahead does \emph{not} need to be $V^\star$. It needs to be the value of \emph{some} policy, and the lookahead then produces a better one. Iterating --- deploy $\mu'$, measure $V_{\mu'}$, use it as the new terminal cost --- is policy iteration, which converges to $V^\star$ in the exact case; the minimization over all futures that defines $V^\star$ is performed one lookahead at a time, on the model, and never all at once on the plant.
+
+\begin{remark}[Approximation]
+With an estimate $\hat V$ in place of $V_\mu$, $\|\hat V-V_\mu\|_\infty\le\epsilon$, the improvement holds up to an additive term proportional to $\epsilon$ and inversely proportional to $1-\gamma$, with the dependence on the horizon entering through the factor $\gamma^h$ that multiplies the terminal cost; see~\cite[Ch.~2 and~5]{bertsekas2019rloc} for the exact statements. The Newton-step interpretation of~\cite{bertsekas2024unified} sharpens this: the map from terminal-cost error to policy error is superlinear near the optimum, so a moderately accurate terminal value yields a nearly optimal lookahead policy.
+\end{remark}
+
+\begin{remark}[Model error inside the lookahead]
+The proposition is stated for a lookahead performed on the true dynamics. In the construction, the lookahead is performed on the twin. This introduces a second source of error, independent of the quality of $\hat V$, and it is the error that the reciprocal loop (identification from the Bellman residual, in the companion note) is meant to reduce. The proposition still explains why the \emph{terminal cost} need only be a policy value.
+\end{remark}
+
+\section{The linear-quadratic case, worked out}
+
+The construction becomes fully explicit in the linear-quadratic (LQ) setting, where it reduces to a classical algorithm.
+
+Let $\vx_{k+1}=A\vx_k+B\vu_k+\bm w_k$, $\bm w_k$ zero-mean with covariance $W$, and $\ell(\vx,\vu)=\vx^\top Q\vx+\vu^\top R\vu$. For a linear law $\vu=-K\vx$ with $A_K=A-BK$ stable,
+\begin{equation}
+  V_K(\vx) = \vx^\top P_K\vx + c_K,
+  \qquad
+  P_K = Q+K^\top RK+\gamma A_K^\top P_K A_K,
+  \qquad
+  c_K = \frac{\gamma\,\operatorname{tr}(P_KW)}{1-\gamma}.
+  \label{eq:lyapunov}
+\end{equation}
+This is a Lyapunov equation: policy \emph{evaluation}, no minimization. The greedy improvement with respect to $P_K$,
+\begin{equation}
+  \begin{aligned}
+  \vu' &= \argmin_{\vu}\big\{\vx^\top Q\vx+\vu^\top R\vu+\gamma(A\vx+B\vu)^\top P_K(A\vx+B\vu)\big\}
+  = -K'\vx,\\
+  K' &= \gamma\,(R+\gamma B^\top P_KB)^{-1}B^\top P_KA,
+  \end{aligned}
+  \label{eq:improve}
+\end{equation}
+is the one-step lookahead of Proposition~2 with $h=1$ and terminal cost $V_K$. Alternating \eqref{eq:lyapunov} and \eqref{eq:improve} is the Kleinman--Hewer iteration~\cite{kleinman1968iterative,hewer1971iterative}: $P_{K'}\le P_K$ at every step and $P_K\to P^\star$, the Riccati solution. The optimal value is never required as input; it is the limit.
+
+Now suppose $(A,B)$ are not known exactly. The twin has $(A^{\wb},B^{\wb})$ and produces, for the current gain $K$, its own Lyapunov solution $P^{\wb}_K$. On the plant, the realized costs-to-go $G_i$ from states $\vx_i$ satisfy $\E[G_i\mid\vx_i]=\vx_i^\top P^{\bb}_K\vx_i+c^{\bb}_K$ by Proposition~1. Regressing $G_i$ on quadratic features of $\vx_i$ is the least-squares policy-evaluation of~\cite{bradtke1996lstd}; using the twin's solution as the trend,
+\begin{equation}
+  G_i = \gamma_0 + \gamma_1\,\vx_i^\top P^{\wb}_K\vx_i + \delta(\vx_i) + \varepsilon_i,
+  \label{eq:lq_calibration}
+\end{equation}
+is \eqref{eq:rt_value} in the LQ case. The offset $\gamma_0$ captures the noise-driven constant $c^{\bb}_K$, which a deterministic twin omits entirely; $\gamma_1$ captures a uniform mis-scaling of the twin's cost-to-go; the residual $\delta$ captures the difference in \emph{shape} between $P^{\bb}_K$ and $P^{\wb}_K$, which is the control-relevant part of the model error. The improved gain is then computed by \eqref{eq:improve} with the calibrated quadratic in place of $P_K$, and the loop repeats.
+
+The MPC cost-to-go also has an explicit form. With terminal cost $V_T(\vx)=\vx^\top P_0\vx$, the finite-horizon Riccati recursion
+\begin{equation}
+  P_{j+1} = Q+\gamma A^\top P_jA-\gamma^2A^\top P_jB\,(R+\gamma B^\top P_jB)^{-1}B^\top P_jA
+  \label{eq:riccati_fh}
+\end{equation}
+gives $J_H(\vx)=\vx^\top P_H\vx$, and $P_H\to P^\star$ as $H\to\infty$. The twin's $J^{\wb}_H$ therefore carries two visible errors: $P_H^{\wb}\ne P_\infty^{\wb}$ (truncation) and $P_\infty^{\wb}\ne P^\star$ (model). Both are absorbed by \eqref{eq:lq_calibration}.
+
+Every step of this section is classical; the only thing the RT construction adds is the twin's solution as the prior mean of the data-fitted value, with $\gamma_1$ measuring how much of the plant's cost-to-go the twin explains. That is the same addition it made in policy space.
+
+\section{What the residual must absorb}
+
+The trend $J^{\wb}_H(\vx;\thp)$ and the target $V^{\bb}_{\mu^{\wb}}(\vx)$ differ for three reasons, which should be kept separate.
+
+\paragraph{Model error.} The lookahead in \eqref{eq:mpc} propagates $f^{\wb}$ instead of $f^{\bb}$. This is the error the reciprocal loop targets.
+
+\paragraph{Horizon truncation.} $J^{\wb}_H$ uses a terminal cost $V_T$ that is not the twin's own infinite-horizon value. In the LQ case, $P_H\ne P_\infty$.
+
+\paragraph{Open loop versus closed loop.} $J^{\wb}_H(\vx)$ is the cost of one open-loop plan from $\vx$; $V^{\bb}_{\mu^{\wb}}(\vx)$ is the cost of re-planning at every step. Even with a perfect model these differ in the stochastic case, because the closed-loop law reacts to the realized $\vz$ and the open-loop plan does not. The anchor is the deterministic case with a perfect model and $V_T$ equal to the twin's infinite-horizon value: then, by the principle of optimality, the open-loop optimal cost equals the closed-loop cost equals the optimal value, and $(\gamma_0,\gamma_1,\delta)=(0,1,0)$. Each departure from the anchor is a contribution to $\delta$ or to $\gamma$.
+
+A cleaner trend would be the twin's own closed-loop value $V^{\wb}_{\mu^{\wb}}(\vx)$, obtained by simulating the MPC in the loop on the twin from $\vx$ and summing; it removes the third source and, with the simulation run long enough, the second. It costs $H$ MPC solves per state instead of one. The open-loop $J^{\wb}_H$ is the cheap proxy that the solver returns anyway. Which to use is a cost--accuracy choice, not a matter of principle; the LQ case, where both are quadratic forms, is a good place to measure the gap.
+
+\section{Estimating the realized cost-to-go}
+
+Proposition~1 is exact but says nothing about variance or independence. Three practical points.
+
+\paragraph{Overlap.} Consecutive samples share their future: $G_i=\ell^{\bb}_i+\gamma G_{i+1}$ exactly, so $\operatorname{Cov}(G_i,G_{i+1})=\gamma\operatorname{Var}(G_{i+1})+\operatorname{Cov}(\ell^{\bb}_i,G_{i+1})$, close to perfect correlation for $\gamma$ near one. A generalized-least-squares fit that treats the $\varepsilon_i$ of \eqref{eq:rt_value} as independent is therefore wrong when fed every state of a trajectory: it counts one realization of the future exogenous input many times. The remedies are to subsample the archive at a spacing exceeding the effective horizon $1/(1-\gamma)$, or to model the within-episode correlation in the covariance of $\varepsilon$, or to use the bootstrapped target below. The effective number of independent samples per episode is then closer to a handful than to the number of decision instants --- still more than the one sample per episode of policy space, but not free.
+
+\paragraph{Monte Carlo versus temporal difference.} $G_i$ is a single-trajectory sample and its variance grows with the reach of the discounted tail. The bootstrapped target
+\begin{equation}
+  G_i^{\mathrm{TD}} = \ell^{\bb}_i + \gamma\,\hat V(\vx_{i+1}),
+  \label{eq:td_target}
+\end{equation}
+with $\hat V$ the current calibrated value, has low variance and is available before the episode ends, at the price of bias and of self-reference: the calibration becomes a fixed-point iteration, which is temporal-difference learning with the twin's cost-to-go as trend~\cite{sutton2018rl,bradtke1996lstd}. The Monte Carlo target is the exact analogue of $R^{\bb}$ and is the appropriate first choice; the bootstrapped target is the refinement once the loop is shown to close.
+
+\paragraph{Termination.} $G_i$ requires the episode to run until the discounted tail is negligible. In the gliding case every episode terminates --- finish line, collision, corridor exit --- so $G_i$ is fully realized retrospectively for every visited state, and the calibration is refitted per episode. This is favourable and is not generally true.
+
+\section{What is guaranteed, what is not}
+
+\paragraph{Guaranteed.} The plant-side datum exists and is unbiased (Proposition~1). A lookahead with the deployed law's value as terminal cost does not degrade the law (Proposition~2, exact case), and iterating improves it toward the optimum. In the LQ case the whole loop is the Kleinman--Hewer iteration with a data-estimated Lyapunov solution and the twin's Lyapunov solution as prior mean.
+
+\paragraph{Not guaranteed, and to be measured.} The improvement in the presence of approximation error in $\hat V$ and of model error in the lookahead is bounded, not zero. The calibrated value is measured only along the states the deployed law visited; at a horizon-end state reached by deviating from that trajectory it is an extrapolation, $\gamma_0+\gamma_1J^{\wb}_H$ plus the residual's prior, with a posterior variance that grows with the distance from the archive. This is the exploration limit of approximate policy iteration, and it is the reason the twin is used as the prior mean --- unvisited states inherit the calibrated twin, as unvisited policies did in policy space --- and the reason a variance gate reverts to the long horizon when the extrapolation is far. And the open-loop/closed-loop gap of Section~6 is a systematic contribution to $\delta$ whose size in the gliding problem is not known in advance.
+
+\section{Summary}
+
+The objection ``$V^{\bb}$ integrates over all actions, which we do not have'' is true of the optimal value and false of the value of the deployed law. The construction uses the latter. It is sampled without bias by the realized cost-to-go from every visited state, which is what the plant return is in policy space with the initial state allowed to vary. The minimization over actions is performed on the twin, inside the MPC solve, exactly as the search over policy parameters was performed on the twin in policy space; the plant is only ever asked what the deployed law cost. The value of the deployed law suffices because lookahead with a policy value as terminal cost is policy improvement, and iterating it is policy iteration. In the linear-quadratic case this is the Kleinman--Hewer scheme with a least-squares-estimated Lyapunov solution and the twin's solution as prior mean, which is the construction of the policy-space paper transposed symbol for symbol.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
