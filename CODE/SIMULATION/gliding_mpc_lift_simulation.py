@@ -13,37 +13,45 @@ from gliding_mpc_simulation import wind_field, course_wind_field, plot_history
 def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles',
                    course=None, fixed_fan_duty_percent=35., simulation=None,
                    parameters=None, verbose=False, inner_loop="ideal"):
+    
     if inner_loop not in ('ideal', 'lqr'):
         raise ValueError('inner_loop must be ideal or lqr')
     if scenario not in ('landing', 'obstacles'):
         raise ValueError('scenario must be landing or obstacles')
     if scenario == 'landing' and course is not None:
         raise ValueError('A course is only valid for the obstacle scenario')
-    course = (course or ObstacleCourse()) if scenario == 'obstacles' else None
+    
+    # Env init
+    course     = (course or ObstacleCourse()) if scenario == 'obstacles' else None
     simulation = simulation or SimulationParameters()
-    drone = DroneDynamics(DroneParameters(), simulation)
-    fan = FanArrayDynamics(FanParameters(), simulation)
-    polar = AerodynamicModel.synthetic() if use_synthetic_polar else AerodynamicModel.from_repository(repository)
-    if inner_loop == 'lqr':
-        from lift_lqr import LQRForceTracker, MOTOR_ANGLE_LIMIT_RAD
+    drone      = DroneDynamics(DroneParameters(), simulation)   # mass and gravity
+    fan        = FanArrayDynamics(FanParameters(), simulation)  # not doing much, just env for the fan functions
+    polar      = AerodynamicModel.from_repository(repository)   # load polar data: duty_grid, alpha_grid, lift_table_n, drag_table_n
+    # Lqr import
+    if inner_loop == 'lqr': # if we use LQR as the inner loop control
+        from lift_lqr import LQRForceTracker , MOTOR_ANGLE_LIMIT_RAD
     maximum_alpha = MOTOR_ANGLE_LIMIT_RAD if inner_loop == 'lqr' else np.deg2rad(15.)
+    
+    # MPC import
     controller = GlidingLiftMPC(drone, fan, polar, simulation, course=course,
                                maximum_alpha_rad=maximum_alpha,
                                parameters=parameters, fixed_fan_duty_percent=fixed_fan_duty_percent)
+    
+    # Ref traj.
     target = (TargetState(x_m=15., height_m=7.) if course is None else
               TargetState(x_m=course.finish_x_m, height_m=course.initial_height_m+course.reference_points[-1][1],
                           horizontal_speed_m_s=course.initial_speed_m_s, vertical_speed_m_s=0.))
     target_state = jnp.asarray(target.as_tuple(), dtype=jnp.float32)
-    state = drone.initial_state(0. if course is None else course.reference_points[0][0],
-                                10. if course is None else course.initial_height_m,
-                                8. if course is None else course.initial_speed_m_s)
+    state        = drone.initial_state(course.reference_points[0][0], course.initial_height_m, course.initial_speed_m_s)
+    
+    # Wind
     environment = jax.jit(wind_field if course is None else
         lambda s, t: course_wind_field(s, t, course.initial_height_m))
-    wind_estimate = jnp.zeros(2)
-    guess = controller.initial_guess(wind_estimate)
-    reference = guess[0]
+    
+    guess         = controller.initial_guess() # Initial guess of x lifts for MPC
+    reference     = guess[0]
     previous_lift = reference
-    tracker = LQRForceTracker(controller,reference) if inner_loop == "lqr" else None
+    tracker       = LQRForceTracker(controller,reference) if inner_loop == "lqr" else None
     history = {key: [] for key in ('time', 'state', 'alpha', 'fan_duty', 'lift', 'drag',
         'wind', 'gamma', 'implied_pitch', 'reference_height', 'mpc_cost', 'mpc_solve_time_s',
         'lift_reference_n', 'drag_reference_n', 'mpc_time', 'mpc_iterations', 'mpc_error',
@@ -54,17 +62,22 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
     if tracker is not None:
         for key in ('motor_angle','wing_rate','pulse','trim_angle','lqr_saturated'):
             history[key] = []
+            
     advance = jax.jit(controller.advance_model)
-    start = time.perf_counter()
+    start   = time.perf_counter()
     for k in range(round(simulation.final_time_s/simulation.model_dt_s)):
         t = k*simulation.model_dt_s
-        actual_wind = environment(state, t)
+        wind_estimate = environment(state, t) # input wind
+        actual_wind = wind_estimate
         if k % simulation.control_stride == 0:
-            wind_estimate = actual_wind if course is not None else jnp.zeros(2)
+            
+            # MPC solve
             before = time.perf_counter()
             solution = controller.solve(guess, state, target_state, wind_estimate, previous_lift)
             solution.lift_references_n.block_until_ready()
             elapsed = time.perf_counter()-before
+            
+            # MPC bookeeping and solution shift
             if not (np.isfinite(solution.lift_references_n).all() and np.isfinite(solution.cost)):
                 history['outcome'] = 'solver_failure'
                 break
@@ -72,9 +85,9 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
                 history['outcome'] = 'infeasible_plan'
                 print(f'MPC returned an infeasible plan: residual={solution.constraint_violation:.3g}')
                 break
-            reference = solution.lift_references_n[0]
+            reference      = solution.lift_references_n[0]
             drag_reference = solution.drag_references_n[0]
-            guess = controller.shift_warm_start(solution.lift_references_n)
+            guess          = controller.shift_warm_start(solution.lift_references_n)
             for key, value in [('mpc_time', t), ('mpc_cost', float(solution.cost)),
                 ('mpc_solve_time_s', elapsed), ('mpc_iterations', int(solution.iterations)),
                 ('mpc_error', float(solution.error)), ('mpc_converged', solution.converged), ('mpc_failed_linesearch', bool(solution.failed_linesearch)),
@@ -86,6 +99,8 @@ def run_simulation(repository, use_synthetic_polar=False, *, scenario='obstacles
                       f'iterations={int(solution.iterations)}, constraint_violation={float(solution.error):.3g}, '
                       f'converged={solution.converged}, line_search_failed={bool(solution.failed_linesearch)}', flush=True)
         previous_state = state
+        
+        # LQR 
         if tracker is None:
             state, lift, drag, alpha = advance(state, reference, actual_wind)
         else:

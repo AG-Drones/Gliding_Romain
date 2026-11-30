@@ -23,16 +23,20 @@ class DroneDynamics:
 
     def relative_flow(self, fan_speed_m_s, wind_velocity):
         """Facility flow, independent of virtual velocity; positive wind x is tailwind."""
-        air_relative_velocity = jnp.stack([fan_speed_m_s, jnp.zeros_like(fan_speed_m_s)]) - wind_velocity
+        air_relative_velocity = jnp.stack([fan_speed_m_s, jnp.zeros_like(fan_speed_m_s)]) - wind_velocity # 2D rel. velocity
         # Regularize before sqrt so autodiff remains finite at cancelled flow.
         speed_squared = jnp.sum(air_relative_velocity**2)
-        safe_speed = jnp.sqrt(jnp.maximum(speed_squared, 1.0e-8))
+        safe_speed    = jnp.sqrt(jnp.maximum(speed_squared, 1.0e-8)) # to avoid div. by zero in Jax automatic differentiation
         speed = jnp.where(speed_squared > 1.0e-8, safe_speed, 0.0)
+        
+        
         # Direction is undefined at rest; a horizontal fallback also keeps
         # atan2 in the MPC's angle penalties differentiable. Loads are zero.
         tangent = jnp.where(speed_squared > 1.0e-8,
                             air_relative_velocity / safe_speed, jnp.asarray([1.0, 0.0]))
         normal = jnp.stack([-tangent[1], tangent[0]]) # lift direction
+        
+        
         return speed, tangent, normal
 
     def step(self, state, lift_n, drag_n, wind_velocity, fan_speed_m_s):

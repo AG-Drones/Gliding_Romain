@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 lift = 40*np.ones(100)
 dt = 0.005
 
-theta, mu, sigma = 100, 0., 30
+theta, mu, sigma = 100, 0., 10
 rng = np.random.default_rng(0)  # Create once, outside the episode function
 
 rho = np.exp(-theta * dt)
@@ -23,7 +23,8 @@ noise = rng.normal(mu, sigma / np.sqrt(2. * theta))
 # Inside the simulation loop
 measured_lift = []
 for i in range(len(lift)):
-    noise = mu + rho * (noise - mu) + noise_std * rng.normal()
+    #noise = mu + rho * (noise - mu) + noise_std * rng.normal()
+    noise = rng.normal(mu, sigma)
     measured_lift.append(lift[i] + noise)
    
 plt.close('all')

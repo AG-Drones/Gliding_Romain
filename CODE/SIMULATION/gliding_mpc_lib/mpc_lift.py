@@ -45,6 +45,8 @@ class GlidingLiftMPC:
     def __init__(self, drone, fan, aerodynamics, simulation, *,
                  fixed_fan_duty_percent=35.0, maximum_alpha_rad=np.deg2rad(15.),
                  course=None, parameters=None, weights=None):
+        
+        # Init based on gliding_mpc_lift_simulation
         self.drone, self.fan, self.aerodynamics = drone, fan, aerodynamics
         self.simulation, self.course = simulation, course
         self.parameters = parameters or LiftMPCParameters()
@@ -53,63 +55,49 @@ class GlidingLiftMPC:
         self.maximum_alpha_rad = maximum_alpha_rad
         self.fixed_fan_duty_percent = float(fixed_fan_duty_percent)
         p = fan.parameters
+        
+        # Checks
         if not (p.minimum_duty_percent <= fixed_fan_duty_percent <= p.maximum_duty_percent):
             raise ValueError('Fan duty must lie within the fan calibration')
         if not (float(aerodynamics.duty_grid[0]) <= fixed_fan_duty_percent <= float(aerodynamics.duty_grid[-1])):
             raise ValueError('Fan duty must lie within the aerodynamic calibration')
-        self.fan_speed = fan.airspeed_from_duty(jnp.asarray(fixed_fan_duty_percent))
-        self.weight_n = drone.parameters.mass_kg * drone.parameters.gravity_m_s2
-        ratio = self.parameters.planning_interval_s/simulation.model_dt_s
+        
+        self.fan_speed = fan.airspeed_from_duty(jnp.asarray(fixed_fan_duty_percent)) # duty (%) in m/s
+        self.weight_n  = drone.parameters.mass_kg * drone.parameters.gravity_m_s2    # drone w
+        ratio = self.parameters.planning_interval_s/simulation.model_dt_s            # control_dt/simulation_dt
         if ratio < 1 or not np.isclose(ratio,round(ratio),rtol=0.,atol=1e-8):
             raise ValueError('Planning interval must be a positive integer multiple of model_dt_s')
-        self.action_stride = max(simulation.control_stride,int(round(ratio)))
+        self.action_stride  = max(simulation.control_stride,int(round(ratio)))       # number of simulation steps for each control action
         self.number_actions = (simulation.horizon_steps+self.action_stride-1)//self.action_stride
+       
         # Keep consecutive increasing segments, never sort lift samples across
         # stall: sorting would connect physically unrelated polar branches.
         grid = np.asarray(aerodynamics.alpha_grid_rad)
+        
         low = max(float(grid[0]), -maximum_alpha_rad)
         high = min(float(grid[-1]), maximum_alpha_rad)
+        
         if not low < high:
-            raise ValueError('No usable angle interval in the polar')
-        angles = np.unique(np.r_[low, grid[(grid > low) & (grid < high)], high])
-        lifts = np.asarray(jax.vmap(lambda a: aerodynamics.forces(
-            fixed_fan_duty_percent, a)[0])(jnp.asarray(angles)))
-        if not np.isfinite(lifts).all():
-            raise ValueError('Nonfinite lift calibration')
-        branches, start = [], 0
-        for i in range(len(lifts)-1):
-            if lifts[i+1] - lifts[i] <= 1e-7:
-                if i > start:
-                    branches.append((start, i+1))
-                start = i+1
-        if len(lifts)-1 > start:
-            branches.append((start, len(lifts)))
-        if not branches:
-            raise ValueError('Polar needs a strictly increasing lift branch')
-        def rank(branch):
-            a, b = branch
-            contains_trim = lifts[a] <= self.weight_n <= lifts[b-1]
-            trim_angle = np.interp(self.weight_n, lifts[a:b], angles[a:b])
-            return (not contains_trim, abs(trim_angle), -(lifts[b-1]-lifts[a]))
-        a, b = min(branches, key=rank)
-        self.alpha_branch = jnp.asarray(angles[a:b], dtype=jnp.float32)
-        if not 0 <= self.parameters.vertical_speed_margin_m_s < (course.maximum_vertical_speed_m_s if course else np.inf):
-            raise ValueError('Vertical-speed margin must be below the physical limit')
-        if not 0 <= self.parameters.angle_margin_rad < min(maximum_alpha_rad, course.maximum_pitch_rad if course else maximum_alpha_rad):
-            raise ValueError("Angle margin must be below the angle limits")
-        if self.parameters.objective_scale <= 0:
-            raise ValueError('Objective scale must be positive')
-        # Local x64 contexts do not change the original pitch controller's precision.
+            raise ValueError("No usable angle interval in the polar")
+        
+        angles = np.unique(
+            np.r_[low, grid[(grid > low) & (grid < high)], high]
+        )
+        
+        self.alpha_branch = jnp.asarray(angles, dtype=jnp.float32)
+        
         self._metrics_jit = jax.jit(self._optimization_metrics)
-        self._jacobian_jit = jax.jit(jax.jacfwd(self._optimization_metrics, argnums=0))
+        self._jacobian_jit = jax.jit(
+            jax.jacfwd(self._optimization_metrics, argnums=0)
+        )
 
     def relative_flow(self, wind):
-        return self.drone.relative_flow(self.fan_speed, wind)
+        return self.drone.relative_flow(self.fan_speed, wind) # norm of the diff fan speed and wind vel. (drone vel: not taken)
 
     def force_table(self, wind):
-        speed, _, _ = self.relative_flow(wind)
+        speed, _, _ = self.relative_flow(wind) # absolute vel face by the drone (i.e. no drone vel)
         return jax.vmap(lambda alpha: self.aerodynamics.forces_in_wind(
-            self.fixed_fan_duty_percent, alpha, self.fan_speed, speed, self.fan.parameters))(self.alpha_branch)
+            self.fixed_fan_duty_percent, alpha, wind[0], self.fan.parameters))(self.alpha_branch)
 
     def lift_bounds(self, wind):
         lifts, _ = self.force_table(wind)
@@ -124,46 +112,31 @@ class GlidingLiftMPC:
         interpolation_lifts = jnp.where(collapsed, jnp.arange(lifts.size, dtype=lifts.dtype), lifts)
         alpha = jnp.interp(lift, interpolation_lifts, self.alpha_branch)
         alpha = jnp.where(collapsed, jnp.clip(0., self.alpha_branch[0], self.alpha_branch[-1]), alpha)
-        speed, _, _ = self.relative_flow(wind)
-        _, drag = self.aerodynamics.forces_in_wind(
-            self.fixed_fan_duty_percent, alpha, self.fan_speed, speed, self.fan.parameters)
+        _, drag = self.aerodynamics.forces_in_wind(self.fixed_fan_duty_percent, alpha, wind[0], self.fan.parameters)
         return lift, drag, alpha
 
     def advance_model(self, state, lift_reference_n, wind):
         """Ideal inner-loop placeholder; replace with measured forces for the rig."""
         lift, drag, alpha = self.forces_from_lift(lift_reference_n, wind)
+        drag=0
         next_state = self.drone.step(state, lift, drag, wind, self.fan_speed)
         return next_state, lift, drag, alpha
 
-    def initial_guess(self, wind):
-        low, high = self.lift_bounds(wind)
-        return jnp.full((self.number_actions,), jnp.clip(self.weight_n, low, high))
+    def initial_guess(self):
+        'gives the MPC optimizer a starting sequence of lift commands for its first solve'
+        return jnp.full(self.number_actions, self.weight_n)
 
     def shift_warm_start(self, lifts):
-        # Replanning may be faster than the spacing of prediction controls.
-        # Interpolate a seed for the new grid instead of discarding a whole block.
         shift = self.simulation.control_stride/self.action_stride
         indices = jnp.arange(lifts.size,dtype=lifts.dtype)
         return jnp.interp(indices+shift,indices,lifts)
 
     def state_cost(self, state, alpha, wind, target):
         w = self.weights
-        speed, tangent, _ = self.relative_flow(wind)
-        if self.course is not None:
-            gamma = jnp.arctan2(tangent[1], tangent[0])
-            return (self.course.tracking_cost(state)
-                    + self.course.safety_cost(state, alpha, gamma, self.maximum_alpha_rad)
-                    + w.alpha * alpha**2)
-            # return (self.course.target_cost(state,target)
-            #         + self.course.safety_cost(state, alpha, gamma, self.maximum_alpha_rad)
-            #         + w.alpha * alpha**2)
         position = (state[:2]-target[:2])/w.position_scale_m
         velocity = (state[2:]-target[2:])/w.velocity_scale_m_s
-        low = jnp.maximum(self.drone.parameters.minimum_airspeed_m_s-speed, 0.)
-        high = jnp.maximum(speed-self.drone.parameters.maximum_airspeed_m_s, 0.)
         return (w.stage_position*jnp.sum(position**2) + w.stage_velocity*jnp.sum(velocity**2)
-                + w.alpha*alpha**2 + w.below_ground*jnp.minimum(state[1], 0.)**2
-                + w.airspeed_limit*(low**2+high**2))
+                + w.alpha*alpha**2 + w.below_ground*jnp.minimum(state[1], 0.)**2)
 
     def terminal_cost(self, state, target):
         if self.course is not None:
@@ -232,57 +205,177 @@ class GlidingLiftMPC:
                                 self.constraint_residuals(lifts,state,wind)])
 
     def solve(self, guess, state, target, wind, previous_lift_n):
-        """Constrained SLSQP with JAX derivatives; force API remains in newtons.
-
-        error/constraint_violation report feasibility, not a gradient norm.
-        A feasible iterate may be used at an iteration limit, explicitly flagged.
-        An infeasible result is never silently applied by the simulation.
         """
-        wind = jnp.zeros_like(wind)  # MPC has no gust preview or wind feedforward.
+        Solve the MPC optimization problem using SLSQP.
+    
+        Find the optimal sequence of lift forces that minimizes the
+        objective function while satisfying physical and trajectory constraints.
+        """
+    
+        # Ignore wind in the MPC prediction (no gust preview).
+        wind = jnp.zeros_like(wind)
+    
+        # Use 64-bit precision for numerical optimization.
         with enable_x64():
-            args = tuple(jnp.asarray(x,dtype=jnp.float64) for x in
-                         (state,target,wind,previous_lift_n))
-            low, high = map(float,self.lift_bounds(args[2]))
-            x0 = np.clip(np.asarray(guess,dtype=float),low,high)/self.weight_n
+    
+            # Convert inputs to JAX float64 arrays.
+            args = tuple(
+                jnp.asarray(x, dtype=jnp.float64)
+                for x in (state, target, wind, previous_lift_n)
+            )
+    
+            # Get the minimum and maximum achievable lift (in newtons).
+            low, high = map(float, self.lift_bounds(args[2]))
+    
+            # Clip the initial lift guess to physical limits.
+            # Normalize by aircraft weight to improve numerical scaling.
+            # x = 1 means lift equals aircraft weight.
+            x0 = np.clip(
+                np.asarray(guess, dtype=float), low, high
+            ) / self.weight_n
+    
+            # Cache objective, constraints, and derivatives to avoid
+            # recalculating them when SLSQP evaluates the same solution.
             cache = {}
+    
             def values(x):
-                if 'x' not in cache or not np.array_equal(x,cache['x']):
+                # Recalculate only when the optimization variables change.
+                if 'x' not in cache or not np.array_equal(x, cache['x']):
                     cache.clear()
                     cache['x'] = x.copy()
-                    cache['value'] = np.asarray(self._metrics_jit(jnp.asarray(x),*args))
+    
+                    # _metrics_jit returns:
+                    # [objective, constraint_1, constraint_2, ...]
+                    cache['value'] = np.asarray(
+                        self._metrics_jit(jnp.asarray(x), *args)
+                    )
+    
                 return cache['value']
+    
             def jacobian(x):
+                # Ensure the cache corresponds to the current x.
                 values(x)
+    
+                # Calculate derivatives only if not already cached.
                 if 'jac' not in cache:
-                    cache['jac'] = np.asarray(self._jacobian_jit(jnp.asarray(x),*args))
+                    # Jacobian contains derivatives of the objective
+                    # and all constraints with respect to lift commands.
+                    cache['jac'] = np.asarray(
+                        self._jacobian_jit(jnp.asarray(x), *args)
+                    )
+    
                 return cache['jac']
+    
             def optimize(seed):
-                return minimize(lambda x: values(x)[0],seed,
-                    jac=lambda x: jacobian(x)[0], method='SLSQP',
-                    bounds=[(low/self.weight_n,high/self.weight_n)]*len(x0),
-                    constraints=[dict(type='ineq',fun=lambda x: values(x)[1:],
-                                      jac=lambda x: jacobian(x)[1:])],
-                    options=dict(maxiter=self.parameters.maximum_iterations,ftol=self.parameters.tolerance))
+                # Run SLSQP starting from the provided initial guess.
+                return minimize(
+                    # Minimize the first metric (objective function).
+                    fun=lambda x: values(x)[0],
+    
+                    # Initial normalized lift sequence.
+                    x0=seed,
+    
+                    # Gradient of the objective calculated using JAX.
+                    jac=lambda x: jacobian(x)[0],
+    
+                    # Sequential Least Squares Programming:
+                    # supports bounds and nonlinear constraints.
+                    method='SLSQP',
+    
+                    # Apply physical lift limits to every lift command.
+                    bounds=[
+                        (low / self.weight_n, high / self.weight_n)
+                    ] * len(x0),
+    
+                    # All constraints must satisfy g(x) >= 0.
+                    # Metrics after index 0 are the constraints.
+                    constraints=[{
+                        'type': 'ineq',
+                        'fun': lambda x: values(x)[1:],
+                        'jac': lambda x: jacobian(x)[1:]
+                    }],
+    
+                    # Maximum iterations and convergence tolerance.
+                    options={
+                        'maxiter': self.parameters.maximum_iterations,
+                        'ftol': self.parameters.tolerance
+                    }
+                )
+    
+            # First optimization attempt using the supplied guess.
             result = optimize(x0)
-            # Above/below an obstacle are separate local solutions. Retry only
-            # when the shifted previous solution cannot produce a feasible plan.
+    
+            # Check whether any constraint is violated beyond tolerance.
+            # Negative constraint values indicate violations.
             if np.min(values(result.x)[1:]) < -self.parameters.constraint_tolerance:
+    
+                # Store all attempted solutions in case none is feasible.
                 candidates = [result]
-                for bias in (0., .3, -.3):
+    
+                # Try different initial guesses because SLSQP is a local
+                # optimizer and may converge to different solutions.
+                for bias in (0.0, 0.3, -0.3):
+    
+                    # Start with lift equal to aircraft weight (x = 1).
                     seed = np.ones_like(x0)
-                    seed[:max(1,len(seed)//3)] += bias
-                    seed = np.clip(seed,low/self.weight_n,high/self.weight_n)
+    
+                    # Modify the first third of the lift sequence.
+                    # Positive bias encourages higher initial lift;
+                    # negative bias encourages lower initial lift.
+                    seed[:max(1, len(seed) // 3)] += bias
+    
+                    # Ensure the new guess respects lift bounds.
+                    seed = np.clip(
+                        seed,
+                        low / self.weight_n,
+                        high / self.weight_n
+                    )
+    
+                    # Retry optimization with the new guess.
                     candidate = optimize(seed)
                     candidates.append(candidate)
+    
+                    # If constraints are satisfied, accept this solution.
                     if np.min(values(candidate.x)[1:]) >= -self.parameters.constraint_tolerance:
                         result = candidate
                         break
+    
                 else:
-                    result = min(candidates,key=lambda r: max(0.,-np.min(values(r.x)[1:])))
+                    # If every retry fails, choose the solution with
+                    # the smallest maximum constraint violation.
+                    result = min(
+                        candidates,
+                        key=lambda r: max(
+                            0.0, -np.min(values(r.x)[1:])
+                        )
+                    )
+    
+            # Evaluate final objective and constraints.
             metrics = values(result.x)
-            violation = float(max(0.,-np.min(metrics[1:])))
-            lifts = jnp.asarray(result.x*self.weight_n)
-            drags = jax.vmap(lambda lift: self.forces_from_lift(lift,args[2])[1])(lifts)
-            return LiftMPCSolution(jnp.asarray(lifts,dtype=jnp.float32),jnp.asarray(drags,dtype=jnp.float32),result.nit,
-                metrics[0]*self.objective_scale,violation,result.status==8,
-                bool(result.success),violation)
+    
+            # Maximum constraint violation:
+            # 0 means all constraints are satisfied.
+            violation = float(
+                max(0.0, -np.min(metrics[1:]))
+            )
+    
+            # Convert normalized lift commands back to newtons.
+            lifts = jnp.asarray(result.x * self.weight_n)
+    
+            # Calculate corresponding drag forces for each lift command.
+            # args[2] is wind, which is zero in this MPC.
+            drags = jax.vmap(
+                lambda lift: self.forces_from_lift(lift, args[2])[1]
+            )(lifts)
+    
+            # Package the optimized trajectory and solver diagnostics.
+            return LiftMPCSolution(
+                jnp.asarray(lifts, dtype=jnp.float32),  # Lift sequence (N)
+                jnp.asarray(drags, dtype=jnp.float32),  # Drag sequence (N)
+                result.nit,                             # SLSQP iterations
+                metrics[0] * self.objective_scale,       # Objective value
+                violation,                              # Constraint violation
+                result.status == 8,                     # SLSQP line-search status
+                bool(result.success),                   # SciPy success flag
+                violation                               # Constraint violation
+            )

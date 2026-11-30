@@ -13,7 +13,7 @@ from gliding_mpc_lift_simulation import run_simulation, plot_lift_history
 REPOSITORY = Path(__file__).resolve().parent
 USE_SYNTHETIC_POLAR = False
 
-COURSE = ObstacleCourse()#vertical_speed_weight=0, maximum_vertical_speed_m_s=1.2)
+COURSE = ObstacleCourse() #vertical_speed_weight=0, maximum_vertical_speed_m_s=1.2)
 
 # COURSE = ObstacleCourse(
 #     initial_height_m=10.0,
@@ -34,7 +34,7 @@ COURSE = ObstacleCourse()#vertical_speed_weight=0, maximum_vertical_speed_m_s=1.
 #     ),
 # )
 
-SIMULATION = SimulationParameters(control_interval_s=0.05)
+SIMULATION = SimulationParameters(control_interval_s=0.2)
 MPC_PARAMETERS = LiftMPCParameters(planning_interval_s=0.2)
 FIXED_FAN_DUTY_PERCENT = 40.0
 SHOW_PLOTS = True

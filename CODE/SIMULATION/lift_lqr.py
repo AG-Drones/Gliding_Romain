@@ -38,26 +38,29 @@ class LQRForceTracker:
 
     def _forces(self, angle, wind):
         speed, _, _ = self.mpc.relative_flow(wind)
-        return self.mpc.aerodynamics.forces_in_wind(
-            self.mpc.fixed_fan_duty_percent, angle, self.mpc.fan_speed, speed,
-            self.mpc.fan.parameters)
+        return self.mpc.aerodynamics.forces_in_wind(self.mpc.fixed_fan_duty_percent, angle, wind[0],self.mpc.fan.parameters)
 
     def step(self, state, reference_n, wind,std=20):
         # Feedback is the actual polar force, not the requested MPC lift.
         measured_lift, _ = self._forces_jit(self.wing_state[0],wind)
-        measured_lift = measured_lift + np.random.normal(0.0, std)/GRAM_FORCE_TO_NEWTON
+        measured_lift    = measured_lift + np.random.normal(0.0, std)/GRAM_FORCE_TO_NEWTON
+        
         command = self.controller.command(
             float(measured_lift)/GRAM_FORCE_TO_NEWTON,
             self.wing_state[0],self.wing_state[1],
             float(reference_n)/GRAM_FORCE_TO_NEWTON)
+        
         pulse, raw, trim, nominal_trim, error, saturated = command
         self.wing_state = wing_step(self.wing_state,pulse,dt=self.dt)
         lift, drag = self._forces_jit(self.wing_state[0],wind)
+        drag = 0
         
         next_state = self.mpc.drone.step(state,lift,drag,wind,self.mpc.fan_speed)
-        speed, _, _ = self.mpc.relative_flow(wind)
-        effective_duty = self.mpc.aerodynamics.equivalent_fan_duty(
-            self.mpc.fixed_fan_duty_percent,self.mpc.fan_speed,speed,self.mpc.fan.parameters)
+        
+        #speed, _, _ = self.mpc.relative_flow(wind)
+        # effective_duty = self.mpc.aerodynamics.equivalent_fan_duty(
+        #     self.mpc.fixed_fan_duty_percent,self.mpc.fan_speed,speed,self.mpc.fan.parameters)
+        effective_duty =0
         diagnostics = dict(effective_polar_duty=float(effective_duty),motor_angle=float(self.wing_state[2]),wing_rate=float(self.wing_state[1]),
                            pulse=pulse,trim_angle=trim,lqr_saturated=bool(saturated))
         return next_state,lift,drag,self.wing_state[0],diagnostics

@@ -24,7 +24,7 @@ baseline_gains = np.array([0., 0.])
 plant_tau, initial_tau = 2.6, 1.3
 initial_coeffs = np.array([0., 100., 0.3, 0])
 plant_lift_scale = 1.
-theta, mu, sigma = 100., 0., 50.
+theta, mu, sigma = 1, 0., 10.
 update_trials, tau_bounds, accept_margin = (6, 12), (0.3, 8.), 1e-3
 # Model modes use polar feedforward; False gives all modes pure PI.
 model_feedforward = True
@@ -107,8 +107,7 @@ def episode(policies, response_tau, coefficients, fan_command, feedforward,
     history = np.zeros((count, time.size, 8))
     noise = np.zeros((count, time.size))
     if plant:
-        noise = np.random.default_rng(noise_seed).normal(mu, sigma / np.sqrt(2. * theta),
-                                                        size=noise.shape)
+        noise = np.random.default_rng(noise_seed).normal(mu, sigma, size=noise.shape)
     zero = np.zeros(count)
     controller_coeffs = policies[:, 3:]
     for k, command in enumerate(fan_command):

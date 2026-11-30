@@ -27,35 +27,40 @@ class AerodynamicModel:
         # Negative drag is non-physical and can appear from calibration noise.
         return lift, jnp.maximum(drag, 0.0)
 
-    def equivalent_fan_duty(self, fan_duty_percent, fan_speed_m_s,
-                            relative_speed_m_s, fan_parameters=None):
-        """Polar lookup duty for disturbed airflow; does not command the fan.
+    # def equivalent_fan_duty(self, fan_duty_percent, fan_speed_m_s,
+    #                         relative_speed_m_s, fan_parameters=None):
+    #     """Polar lookup duty for disturbed airflow; does not command the fan.
 
-        Uses the same linear speed/duty calibration as FanArrayDynamics.
-        Clip to measured polar coverage instead of extrapolating force data.
-        """
+    #     Uses the same linear speed/duty calibration as FanArrayDynamics.
+    #     Clip to measured polar coverage instead of extrapolating force data.
+    #     """
+    #     p = fan_parameters or FanParameters()
+    #     duty_per_speed = ((p.maximum_duty_percent-p.minimum_duty_percent)
+    #                       /(p.maximum_speed_m_s-p.minimum_speed_m_s))
+    #     effective_duty = fan_duty_percent + duty_per_speed*(relative_speed_m_s-fan_speed_m_s)
+    #     return jnp.clip(effective_duty,self.duty_grid[0],self.duty_grid[-1])
+
+    def forces_in_wind(self, fan_duty_percent, alpha_rad, wind_x, fan_parameters=None):
         p = fan_parameters or FanParameters()
-        duty_per_speed = ((p.maximum_duty_percent-p.minimum_duty_percent)
-                          /(p.maximum_speed_m_s-p.minimum_speed_m_s))
-        effective_duty = fan_duty_percent + duty_per_speed*(relative_speed_m_s-fan_speed_m_s)
-        return jnp.clip(effective_duty,self.duty_grid[0],self.duty_grid[-1])
-
-    def forces_in_wind(self, fan_duty_percent, alpha_rad, fan_speed_m_s,
-                       relative_speed_m_s, fan_parameters=None):
-        """Look up gust-disturbed lift/drag using an equivalent fan duty.
-
-        Wing angle is still effective AoA. The disturbance changes only the
-        polar lookup; nominal fan command and fan dynamics are not modified.
-        """
-        effective_duty = self.equivalent_fan_duty(
-            fan_duty_percent,fan_speed_m_s,relative_speed_m_s,fan_parameters)
-        return self.forces(effective_duty,alpha_rad)
+    
+        duty_per_speed = (
+            (p.maximum_duty_percent - p.minimum_duty_percent)
+            / (p.maximum_speed_m_s - p.minimum_speed_m_s)
+        )
+    
+        effective_duty = jnp.clip(
+            fan_duty_percent - duty_per_speed * wind_x,
+            self.duty_grid[0],
+            self.duty_grid[-1]
+        )
+    
+        return self.forces(effective_duty, alpha_rad)
 
     def _interpolate(self, duty, alpha, values):
         """Bilinear interpolation retained from the original MPC script."""
         duty_grid = self.duty_grid
-        alpha_grid = self.alpha_grid_rad
-        duty_clipped = jnp.clip(duty, duty_grid[0], duty_grid[-1])
+        alpha_grid    = self.alpha_grid_rad
+        duty_clipped  = jnp.clip(duty, duty_grid[0], duty_grid[-1])
         alpha_clipped = jnp.clip(alpha, alpha_grid[0], alpha_grid[-1])
 
         i = jnp.clip(

@@ -8,8 +8,8 @@ from math import radians
 class SimulationParameters:
     final_time_s: float = 15.0
     model_dt_s: float = 0.005
-    control_interval_s: float = 0.2
-    horizon_s: float = 1.5
+    control_interval_s: float = 0.2 # how often the MPC solves again
+    horizon_s: float = 1.9
 
     def __post_init__(self):
         if self.model_dt_s <= 0.0:
