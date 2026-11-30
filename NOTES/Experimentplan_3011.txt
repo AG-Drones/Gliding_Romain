@@ -1,0 +1,72 @@
+Experiment plan (30/11): 
+
+==================================
+||         1. DEMO              ||
+==================================
+
+Different options 
+
+------ Option 1 ------ (calibration independent :))
+Run LQR_demo in VKI_VARIABLE_PITCH_AIRFOIL\MPC
+
+------ Option 2 ------ (relies on calibration, but may work without refitting it)
+Run MPCJAX_online_2dof_50MultipleActions_gpt_3_gptref in "VKI_VARIABLE_PITCH_AIRFOIL\MPC"
+ or in "\Gliding\CODE\EXPERIMENT\CONTROL\followLift\MPC"
+
+or
+Run LQR_multipleActions_cascade in "\Gliding\CODE\EXPERIMENT\CONTROL\followLift\MPC"
+
+
+------ Option 3 ------ (relies on calibration)
+followReferenceAngle_demo in VKI_VARIABLE_PITCH_AIRFOIL
+
+
+==================================
+||       2. TESTS               ||
+==================================
+
+0. Preliminary checks
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+a) Read pitch angle encoder: testEncoder.py (in TOOLBOX\ENCODER)
+   - If errors: change PORT = "/dev/ttyUSB1" into PORT = "/dev/ttyUSB0" (and later, for the fan set it to use the free port)
+b) Save zero pitching angle: 
+    - Put the wing manually at zero degree angle of attack (approximatively), run saveZero_Encoder.py (in TOOLBOX\ENCODER) and press CTRL+C to stop the run
+   - Script saves zero in TOOLBOX/ZERO_ENCODER
+c) Send the wing to zero pitching angle: gotoZero.py (in \CODE\EXPERIMENT\CONTROL)
+d) Check if all the load cells are working: 
+    d.i: Check if some LEDs on the raspberry DAQ remains on
+    DRD = 17    
+    DRD  = 27     
+    DRL = 22    
+    DRL  = 10  
+    URL = 9    
+    URL  = 11  
+    URD = 5    
+    URD  = 6 
+    DLL = 14    
+    DLL  = 15  
+    DLD = 23    
+    DLD  = 24    
+    ULD = 25    
+    ULD  = 8 
+    ULL = 7
+    ULL  = 1  
+    d.ii: Run followReferenceAngle_sanityCheck.py (in EXPERIMENT\CALIBRATION\after_postprocess_calibration) and look at the plot of the raw data from the load cells (labels are indicated on the tape attached to the load cell wires).
+
+1. Calibration (CODE\EXPERIMENT\CALIBRATION)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+a) Hanging the weights: test_calibration_balance_v2.py (in perform_calibration)
+   - Script saves the data in data/CALIBRATION_XX
+b) Compute the ridge coefficients: regressionCalibration_v2.py (in postprocess_calibration)
+   - Script saves the data in data/weight_output/CALIBRATION_XX
+c) Compute the polars and lift offset: in followReferenceAngle_all.py (in after_postprocess_calibration)
+   - Script saves the data in data/polar/polar_XX
+
+2. Control (EXPERIMENT\CONTROL\followLift\LQR)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+a) Sanity check: LQR_multipleActions_cascade.py
+b) Sanity check: MPCJAX_online_2dof_50MultipleActions_gpt_3_gptref.py
+c) 
+
+
+
