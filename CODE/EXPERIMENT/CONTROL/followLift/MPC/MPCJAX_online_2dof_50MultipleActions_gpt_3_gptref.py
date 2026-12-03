@@ -8,8 +8,22 @@ from threading import Lock
 import json
 
 import joblib
+import matplotlib  # TAG A
+if not os.environ.get('DISPLAY'):  # TAG B
+    matplotlib.use('Agg')  # TAG B
 import matplotlib.pyplot as plt
 import numpy as np
+def save_open_figures(out_dir, prefix):  # TAG A
+    """Save all open figures as JPG in out_dir, then close them."""  # TAG A
+    out_dir = Path(out_dir)  # TAG A
+    out_dir.mkdir(parents=True, exist_ok=True)  # TAG A
+    for num in plt.get_fignums():  # TAG A
+        fname = out_dir / f'{prefix}_fig{num:02d}.jpg'  # TAG A
+        plt.figure(num).savefig(fname, dpi=150)  # TAG A
+        print(f'Figure saved: {fname}')  # TAG A
+    if matplotlib.get_backend().lower() != 'agg':  # TAG B
+        plt.show()  # TAG B
+    plt.close('all')  # TAG A
 import serial
 
 import jax
@@ -40,8 +54,8 @@ from twin_acquisition import EncoderRecorder, effective_duty_at
 
 #### INPUTS
 test_name = 'MPC_fan_short_valley_then_ascent'
-cal_nb = 37
-basis_type = 'lc_reduced'
+cal_nb = 1
+basis_type = 'lc'
 reference_case = "original" # lift to be followed: orginal: used functions from the reference_lift file. short_valley_then_ascent: used the functions defined in this file
 
 # Path shortcuts
@@ -66,7 +80,7 @@ zero_ind_table = 3
 # Include Serial port, LC and stepper motor
 times_per_sample = 5
 hardware_config = SimpleNamespace(
-    encoder_port="/dev/ttyUSB0", fan_port="/dev/ttyUSB1",
+    encoder_port="/dev/ttyUSB1", fan_port="/dev/ttyUSB0",
     motor_resolution=1600, motor_tolerance_steps=1, motor_delay_us=1000,
     load_cell_count=8, load_cell_channel='A', load_cell_gain=128)
 
@@ -95,7 +109,7 @@ tf            = 15
 max_iter      = 60  # mpc solver
 tolerance = 1e-3
 dT_sc_control = 0.2 # estimated control period (to be adapted based on the MPC and LC settings)
-nrepeat       = 5  # number of time MPC exp is repeated
+nrepeat       = 1  # number of time MPC exp is repeated
 fan_min = 30.0
 fan_max = 50.0
 fan_initial = 40.0
@@ -476,7 +490,7 @@ def mpc_cost_jax(
             model
         )
 
-        L = L_model # + d_hat
+        L = L_model + d_hat
 
         L_ref_k = L_ref_jax(
             tk_next
@@ -1366,6 +1380,7 @@ finally:
        np.save(save_folder+'MPCiterations_n{}_{}.npy'.format(nrepeat,test_name),iter_num_list_list)
     
     #### Load cell
+    FIG_DIR = save_folder if save_var else folder_out  # TAG A
     fig, axs = plt.subplots(4, 2, figsize=(6, 10), constrained_layout=True)
     axs = axs.flatten()
     for i in range(nlc):
@@ -1490,7 +1505,7 @@ finally:
     ax_actions.grid(True)
     ax_actions.legend()
     fig_actions.tight_layout()
-    plt.show()
+    save_open_figures(FIG_DIR, 'runs')  # TAG A
 
     #%% Plot
     # =========================
@@ -1530,7 +1545,7 @@ finally:
     plt.grid(True)
 
     plt.tight_layout()
-    plt.show()
+    save_open_figures(FIG_DIR, 'summary')  # TAG A
 
     # ~ plt.figure(figsize=(7, 5))
     # ~ plt.subplot(3, 1, 1)
@@ -1554,6 +1569,7 @@ finally:
     plt.plot(t_list, theta_w_hist)
     plt.ylabel('alpha_w (deg)')
     plt.xlabel('t (s)')
+    save_open_figures(FIG_DIR, 'alpha')  # TAG A
 
     # ~ plt.figure()
     # ~ plt.plot(t_hist, u_hist[:, 1], label='ref')

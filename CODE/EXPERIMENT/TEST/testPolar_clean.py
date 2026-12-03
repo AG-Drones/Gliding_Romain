@@ -17,14 +17,14 @@ duty_cycle_list = [0,30,35,40,45,50]
 duty_cycle_list_noZero = duty_cycle_list[1:]
 nRepeat_Wind = 2
 removeOulier = True
-CAL_NUMBER_p = '37'
-CAL_NUMBER_w = '37'
+CAL_NUMBER_p = '1'
+CAL_NUMBER_w = '1'
 
 folder_polar = '../CALIBRATION/data/polar/polar_{}/'.format(CAL_NUMBER_p)
-folder_weight = '../CALIBRATION/data/weight_output/CALIBRATION_{}/lc_reduced/'.format(CAL_NUMBER_w) #+ 'lc_reduced/'
+folder_weight = '../CALIBRATION/data/weight_output/CALIBRATION_{}/lc/'.format(CAL_NUMBER_w) #+ 'lc_reduced/'
 
 #### Basis type
-basis_type = 'lc_reduced'
+basis_type = 'lc'
 
 #### Load ridge model 
 ridge_model     = joblib.load(folder_weight + "ridge_model.joblib")

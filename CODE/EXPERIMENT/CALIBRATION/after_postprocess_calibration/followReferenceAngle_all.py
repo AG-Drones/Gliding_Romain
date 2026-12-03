@@ -34,17 +34,17 @@ GPIO.setup(syn_raspberry_pin, GPIO.OUT)
 
 ##### COM SETTING
 # ENCODER
-PORT = "/dev/ttyUSB0"
+PORT = "/dev/ttyUSB1"
 ser_encoder = serial.Serial(PORT, 115200, timeout=1)
 # FAN
-PORT = "/dev/ttyUSB1"
+PORT = "/dev/ttyUSB0"
 ser_fan = serial.Serial(PORT, 115200, timeout=1)
 
 
 
 #### Calibration and polar dataset
-polar_nb = 37
-basis_type = 'lc_reduced'
+polar_nb = 1
+basis_type = 'lc'
 
 folder_data = EXPERIMENT_DIR / 'CALIBRATION' / 'data'
 folder_toolbox = EXPERIMENT_DIR / 'TOOLBOX'

@@ -13,7 +13,7 @@ from encoder import *
 
 
 # ENCODER - usb port, change this to ttyUSB1 if not responding
-PORT = "/dev/ttyUSB0"
+PORT = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"  # TAG A
 ser_encoder = serial.Serial(PORT, 115200, timeout=1)
 
 #### where the zero will be saved

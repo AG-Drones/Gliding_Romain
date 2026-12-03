@@ -19,7 +19,8 @@ zero_pitch = float(np.load(zero_path).item())
 
 ##### COM SETTING
 # ENCODER
-PORT = "/dev/ttyUSB0"
+
+PORT = "/dev/ttyUSB1"
 ser_encoder = serial.Serial(PORT, 115200, timeout=1)
 
 #### MOTOR SETTING

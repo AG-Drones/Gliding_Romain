@@ -8,12 +8,12 @@ from pathlib import Path
 import sys
 
 # Add EXPERIMENT directory to Python's search path
-CODE_DIR = Path(__file__).resolve().parents[1]
+CODE_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE_DIR))
 from TOOLBOX.LOAD_CELLS.calibration import *
 
 
-cal_nb = '37' # calibration number
+cal_nb = '1' # calibration number
 
 s = ""
 # Throw warning if calibration with that number already exists
@@ -48,16 +48,16 @@ samples_per_weight  = 30
 # ~ record_calibration_points_balance(hx_list, known_weights_grams, samples_per_weight=samples_per_weight,
     # ~ data_filename=data_filename)
 
-if not os.path.exists(f'./data/CALIBRATION_{cal_nb}'):
-    os.mkdir(f'./data/CALIBRATION_{cal_nb}')
+if not os.path.exists(f'../data/CALIBRATION_{cal_nb}'):
+    os.mkdir(f'../data/CALIBRATION_{cal_nb}')
 
 #%% ZERO sampling
 
 print('============= \n Do no put any weight on the wing \n =============')
-data_filename       = './data/CALIBRATION_{}/ZERO/data'.format(cal_nb)
+data_filename       = '../data/CALIBRATION_{}/ZERO/data'.format(cal_nb)
 
-if not os.path.exists(f'./data/CALIBRATION_{cal_nb}/ZERO'):
-    os.mkdir(f'./data/CALIBRATION_{cal_nb}/ZERO')
+if not os.path.exists(f'../data/CALIBRATION_{cal_nb}/ZERO'):  # TAG B
+    os.mkdir(f'../data/CALIBRATION_{cal_nb}/ZERO')  # TAG B
 
 known_weights_grams = [0] 
 record_calibration_points_balance_keepAllPoints(hx_list, known_weights_grams, samples_per_weight=samples_per_weight,data_filename=data_filename, cleanup_flag=False)
@@ -67,10 +67,10 @@ record_calibration_points_balance_keepAllPoints(hx_list, known_weights_grams, sa
 
 print('============= \n Lift-drag calibration, follow the upcoming instructions :) \n =============')
 
-data_filename_0       = './data/CALIBRATION_{}/LD/'.format(cal_nb)
-known_weights_grams = [0,20,50,70,100,120] #150,200,250]
+data_filename_0       = '../data/CALIBRATION_{}/LD/'.format(cal_nb)
+known_weights_grams = [0,20,50,70,100,120] #
 
-if not os.path.exists('./data/CALIBRATION_{}/LD/'.format(cal_nb)):
+if not os.path.exists('../data/CALIBRATION_{}/LD/'.format(cal_nb)):
     os.mkdir(data_filename_0)
 
 data_filename_list = [
@@ -96,7 +96,7 @@ print('============= \n Moment calibration, first on the TE then on the LE \n ==
 print('DO NOT FORGET TO TURN ON MOTOR. DO NOT FORGET TO TURN ON MOTOR!!!')
 
 
-data_filename_0       = './data/CALIBRATION_{}/MOMENT/'.format(cal_nb)
+data_filename_0       = '../data/CALIBRATION_{}/MOMENT/'.format(cal_nb)
 known_weights_grams = [0,20,50,70,100,120,150,170,200,220,250]
 
 data_filename_list       = ['r120/data','r40m/data']

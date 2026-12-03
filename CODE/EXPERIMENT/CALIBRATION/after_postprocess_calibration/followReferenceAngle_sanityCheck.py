@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 
 import joblib
+import matplotlib  # TAG B
+matplotlib.use('Agg')  # TAG B
 import matplotlib.pyplot as plt
 import numpy as np
 import RPi.GPIO as GPIO
@@ -24,7 +26,17 @@ from TOOLBOX.FUNCTIONS.functionBank import (
     substract_zeroPitch,
 )
 from TOOLBOX.LOAD_CELLS.calibration import hx_labels, read_raw_average, setup_and_reset_balance
-from TOOLBOX.UTILS.utils import rawToForce
+# ~ from TOOLBOX.UTILS.utils import rawToForce  # TAG B
+
+RUN_STAMP = time.strftime('%Y%m%d_%H%M%S')  # TAG B
+
+def save_fig(fig, name):  # TAG B
+    """Save a figure as JPG in folder_out and close it."""  # TAG B
+    fname = folder_out / f'{RUN_STAMP}_{name}.jpg'  # TAG B
+    fig.savefig(fname, dpi=150)  # TAG B
+    print(f'Figure saved: {fname}')  # TAG B
+    plt.close(fig)  # TAG B
+
 
 # LC test
 syn_raspberry_pin = 16
@@ -34,10 +46,10 @@ GPIO.setup(syn_raspberry_pin, GPIO.OUT)
 
 ##### COM SETTING
 # ENCODER
-PORT = "/dev/ttyUSB0"
+PORT = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"  # TAG A
 ser_encoder = serial.Serial(PORT, 115200, timeout=1)
 # FAN
-PORT = "/dev/ttyUSB1"
+PORT = "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"  # TAG A
 ser_fan = serial.Serial(PORT, 115200, timeout=1)
 
 
@@ -223,7 +235,7 @@ finally:
 	### Ploting
 	plt.figure('Angle vs time');
 	plt.plot(t_list,angleList)
-	plt.show()
+	save_fig(plt.gcf(), 'angle_vs_time')  # TAG B
 	
 	
 	fig, axs = plt.subplots(4, 2, figsize=(6, 10), constrained_layout=True)
@@ -235,24 +247,39 @@ finally:
 		axs[i].set_xlabel("Sample number")
 		axs[i].grid(True)
 		axs[i].legend()
-	plt.show() 
+	save_fig(fig, 'raw_LC_vs_sample')  # TAG B
 
 	
-	if angleList:
-		# Skip the zero padding row and use samples paired with an encoder angle.
-		LD = rawToForce(X_test_mat[1:len(angleList) + 1].T, ridge_model,
-		                scaler=scaler, basis_type=basis_type)
-		lift = LD[0, :] - L_interp_noFlow(angleList)
+	# TAG B: ridge/force block disabled, raw data are plotted below
+	# ~ if angleList:
+		# ~ # Skip the zero padding row and use samples paired with an encoder angle.
+		# ~ LD = rawToForce(X_test_mat[1:len(angleList) + 1].T, ridge_model,
+		                # ~ scaler=scaler, basis_type=basis_type)
+		# ~ lift = LD[0, :] - L_interp_noFlow(angleList)
 
-		plt.figure('Force vs time')
-		plt.plot(t_list, lift, label='lift')
-		plt.legend()
-		plt.show()
+		# ~ plt.figure('Force vs time')
+		# ~ plt.plot(t_list, lift, label='lift')
+		# ~ plt.legend()
+		# ~ plt.show()
 
-		plt.figure('Force vs angle')
-		plt.plot(angleList, lift, label='lift')
-		plt.legend()
-		plt.show()
+		# ~ plt.figure('Force vs angle')
+		# ~ plt.plot(angleList, lift, label='lift')
+		# ~ plt.legend()
+		# ~ plt.show()
+	if angleList:  # TAG B
+		n_s = len(angleList)  # TAG B
+		raw = X_test_mat[1:n_s + 1]  # TAG B
+		t_rel = t_list[:n_s] - t_list[0]  # TAG B
+		for xdata, xlabel, name in ((t_rel, 'Time [s]', 'raw_LC_vs_time'), (angleList, 'Angle [deg]', 'raw_LC_vs_angle')):  # TAG B
+			fig, axs = plt.subplots(4, 2, figsize=(8, 10), constrained_layout=True)  # TAG B
+			for i, ax in enumerate(axs.flatten()):  # TAG B
+				ax.plot(xdata, raw[:, i], 'o-k')  # TAG B
+				ax.set_title(f'{hx_labels[i]}')  # TAG B
+				ax.set_ylabel('Raw LC signal')  # TAG B
+				ax.set_xlabel(xlabel)  # TAG B
+				ax.grid(True)  # TAG B
+			save_fig(fig, name)  # TAG B
+
 
 	print('Ended')
 	GPIO.cleanup()

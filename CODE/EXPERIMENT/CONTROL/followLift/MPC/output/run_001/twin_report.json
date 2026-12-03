@@ -4,12 +4,12 @@
   "polar": {
     "accepted": true,
     "reason": "validated lift update",
-    "n_samples": 68,
-    "n_train": 51,
-    "condition": 128.13692780653477,
-    "validation_rmse_before": 39.786975415016315,
-    "validation_rmse_after": 34.84195311506781,
-    "blend": 0.13128733470805712
+    "n_samples": 73,
+    "n_train": 54,
+    "condition": 85.38052502559354,
+    "validation_rmse_before": 30.25647430154287,
+    "validation_rmse_after": 22.985004430124608,
+    "blend": 0.25
   },
   "wing": {
     "accepted": false,
@@ -29,7 +29,7 @@
     "b0",
     "b1"
   ],
-  "theta_trim_rad": 0.14074950612669201,
+  "theta_trim_rad": 0.1417702754938303,
   "fan_tau_s": 1.6,
   "fan_dead_time_s": 0.0,
   "model_dt_s": 0.005,

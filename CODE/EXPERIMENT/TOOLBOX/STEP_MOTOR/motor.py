@@ -9,8 +9,8 @@ cw_direction    = 0
 #ccw_direction   = 1 
 
 GPIO.setmode(GPIO.BCM)
-GPIO.setup(direction_pin, GPIO.OUT)
-GPIO.setup(pulse_pin, GPIO.OUT)
+GPIO.setup(direction_pin, GPIO.OUT, initial=GPIO.LOW)  # TAG A
+GPIO.setup(pulse_pin, GPIO.OUT, initial=GPIO.LOW)  # TAG A
 GPIO.output(direction_pin,cw_direction)
 
 t_delay = 0.01
