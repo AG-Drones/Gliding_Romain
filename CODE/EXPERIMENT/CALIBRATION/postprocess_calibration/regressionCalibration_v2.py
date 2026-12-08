@@ -43,7 +43,7 @@ root             = '../data/CALIBRATION_{}/'.format(cal_nb)
 path = ['ZERO/','LD/','MOMENT/'] #,'PURE_MOMENT/']
 for i in range(len(path)):
     path[i] = root +  path[i]
-folder_out = '../data/weight_output/' + calibration_name + '/lc/' #reduced_minmax_alpha10/'
+folder_out = '../data/weight_output/' + calibration_name + '/lc_reduced/' #reduced_minmax_alpha10/'
 
 folder_out_abs = os.path.abspath(folder_out)
 
@@ -51,7 +51,7 @@ os.makedirs(folder_out, exist_ok=True)
 
 Nout = 3
 
-plt.close('all')
+#plt.close('all')
 
 #%%  Training
 
@@ -138,7 +138,7 @@ mom_model    = True
 # What we have seen until now is X=[data_lc_0, data_lc_1, ...]
 # but maybe X=[data_lc_0^2, data_lc_1^2, ...] works better
 
-basis_type = 'lc'              # 'lc' 'lc_reduced 'lc_cross_lr' 'lc_cross'
+basis_type = 'lc_reduced'              # 'lc' 'lc_reduced 'lc_cross_lr' 'lc_cross'
 B = build_basis(X,basis_type)  # returns X if basis_type = 'lc'
 ### Perform ridge regression [L,D,M] = w*X
 model, scaler = Ridge_reg(B.T, Y.T, alpha=alpha,allow_bias=allow_bias, scaling_type=scaling_type) # scaling + ridge
