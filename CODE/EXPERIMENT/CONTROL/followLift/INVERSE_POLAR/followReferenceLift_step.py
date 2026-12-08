@@ -59,7 +59,7 @@ zero_path = TOOLBOX_DIR / 'ZERO_ENCODER' / 'zeroEncoder.npy'
 zeroPitch = float(np.load(zero_path).item())
 
 #### MOTOR SETTING
-DELAY_MOTOR = 1000 # us
+DELAY_MOTOR = 10000 # us
 RESOLUTION = 1600
 TOL_ANGLE  = 360/RESOLUTION
 NTOL 	   = 0.5
@@ -262,7 +262,7 @@ try:
 				
 				t_meas = time.perf_counter() -t0
 			
-			print('ref angle=', angle_ref, 'meas angle:', substract_zeroPitch(angle_mes,zeroPitch))
+			print('ref angle=', angle_ref, 'meas angle:', angle_mes)
 			tcurr = time.perf_counter()-t0
 			kk += 1
 		angleList_list.append(angleList)
