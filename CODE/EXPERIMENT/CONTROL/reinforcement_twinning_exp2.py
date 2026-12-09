@@ -95,8 +95,8 @@ settling_time = 2.
 
 time = np.arange(0., duration, dt)
 reference = lift_reference(time, test_nb=1)
-fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
-validation_fan = np.rint(fan_disturbance(time, test_nb=3)).astype(int)
+fan = np.rint(fan_disturbance(time, test_nb=5)).astype(int)
+validation_fan = np.rint(fan_disturbance(time, test_nb=5)).astype(int)
 
 
 # %% Bench calibration and mechanical model
@@ -237,7 +237,7 @@ def plant_episode(policy, fan_command):
     controller = LiftPI(*policy[:2])
     gain = lqr_gain(float(policy_r(policy)))
     setDelayMotor_arduino(ser_encoder, 10000)
-    gotoPitchAngle_arduino(ser_encoder, zero_pitch + np.rad2deg(trim))
+    gotoPitchAngle_arduino(ser_encoder, zero_pitch)
     setDelayMotor_arduino(ser_encoder, delay_motor)
     duty = int(fan_command[0])
     set_allfans(ser_fan, duty, sleepTime=0.)
