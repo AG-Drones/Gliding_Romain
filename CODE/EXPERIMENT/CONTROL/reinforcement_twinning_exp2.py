@@ -40,7 +40,7 @@ from validation_fan import fan_disturbance
 # %% Settings
 
 cal_nb, polar_nb = 1, 1
-basis_type = 'lc'
+basis_type = 'lc_reduced'
 
 best_section = 'posterior'  # 'greedy' selects the lowest measured objective.
 dt, duration = 0.005, 15.

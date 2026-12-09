@@ -16,7 +16,7 @@ from UTILS.utils import loadPolarData, rawToForce
 
 # Match these settings to the acquisition used to record the data.
 CAL_NUM = 1
-BASIS_TYPE = 'lc'
+BASIS_TYPE = 'lc_reduced'
 SAMPLES_PER_BATCH = 5
 POLAR_REPETITIONS = 2
 STEP_END_TIMES = (4., 8., 12.)

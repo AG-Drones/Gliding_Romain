@@ -55,7 +55,7 @@ from twin_acquisition import EncoderRecorder, effective_duty_at
 #### INPUTS
 test_name = 'MPC_fan_short_valley_then_ascent'
 cal_nb = 1
-basis_type = 'lc'
+basis_type = 'lc_reduced'
 reference_case = "original" # lift to be followed: orginal: used functions from the reference_lift file. short_valley_then_ascent: used the functions defined in this file
 
 # Path shortcuts
@@ -109,7 +109,7 @@ tf            = 15
 max_iter      = 60  # mpc solver
 tolerance = 1e-3
 dT_sc_control = 0.2 # estimated control period (to be adapted based on the MPC and LC settings)
-nrepeat       = 1  # number of time MPC exp is repeated
+nrepeat       = 5  # number of time MPC exp is repeated
 fan_min = 30.0
 fan_max = 50.0
 fan_initial = 40.0
@@ -490,7 +490,7 @@ def mpc_cost_jax(
             model
         )
 
-        L = L_model + d_hat
+        L = L_model #+ d_hat
 
         L_ref_k = L_ref_jax(
             tk_next
