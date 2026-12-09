@@ -1,4 +1,4 @@
-"""Plot lift traces from a saved inverse-polar step experiment."""
+"""Plot lift and pitch traces from a saved inverse-polar step experiment."""
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
@@ -71,18 +71,25 @@ _, _, _, lift_no_flow, _ = loadPolarData(
 )
 
 fig, ax = plt.subplots(num='Force vs time', figsize=(9, 5), constrained_layout=True)
+fig_pitch, ax_pitch = plt.subplots(num='Pitch vs time', figsize=(9, 5), constrained_layout=True)
 for run, (times, angles, raw) in enumerate(zip(times_by_run, angles_by_run, raw_by_run), start=1):
+    n_pitch = min(len(times), len(angles))
+    if not n_pitch:
+        continue
+    time_values = np.asarray(times[:n_pitch], dtype=float)
+    pitch = np.asarray(angles[:n_pitch], dtype=float)
+    pitch_line, = ax_pitch.plot(time_values, pitch, label=f'run {run}')
+
     # Skip the padding row and pair each load-cell batch with its encoder measurement.
-    n_batches = min(len(times), len(angles), (len(raw) - 1) // SAMPLES_PER_BATCH)
+    n_batches = min(n_pitch, (len(raw) - 1) // SAMPLES_PER_BATCH)
     if n_batches <= 0:
         continue
 
     n_raw = n_batches * SAMPLES_PER_BATCH
     batches = np.asarray(raw[1:1 + n_raw], dtype=float).reshape(n_batches, SAMPLES_PER_BATCH, -1)
     forces = rawToForce(batches.mean(axis=1).T, ridge_model, scaler=scaler, basis_type=BASIS_TYPE)
-    pitch = np.asarray(angles[:n_batches], dtype=float)
-    lift = forces[0] - lift_no_flow(pitch)
-    ax.plot(np.asarray(times[:n_batches], dtype=float), lift, label=f'run {run}')
+    lift = forces[0] - lift_no_flow(pitch[:n_batches])
+    ax.plot(time_values[:n_batches], lift, color=pitch_line.get_color(), label=pitch_line.get_label())
 
 if not ax.lines:
     parser.error('The recording has no complete load-cell batches to plot.')
@@ -91,4 +98,8 @@ ax.hlines(REFERENCE_LIFT, [0., *STEP_END_TIMES[:-1]], STEP_END_TIMES,
 ax.set(xlabel='t (s)', ylabel='L (g)')
 ax.grid(True)
 ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), ncol=2 if len(ax.lines) > 10 else 1)
+
+ax_pitch.set(xlabel='t (s)', ylabel='Pitch angle (deg)')
+ax_pitch.grid(True)
+ax_pitch.legend(loc='upper left', bbox_to_anchor=(1.02, 1), ncol=2 if len(ax_pitch.lines) > 10 else 1)
 plt.show()

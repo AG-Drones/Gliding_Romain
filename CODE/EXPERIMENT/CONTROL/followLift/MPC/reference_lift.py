@@ -8,7 +8,6 @@ Created on Wed Jul 15 15:14:21 2026
 
 
 import numpy as np
-import jax.numpy as jnp
 
 ref = 'ref_2'
 #%% REF 1 - used when dt_control is low
@@ -75,6 +74,8 @@ def L_ref_np(t_in):
     )
 
 def L_ref_jax(t_in):
+    import jax.numpy as jnp
+
     return jnp.where(
         t_in < t_step_0,
         L_step_0,
