@@ -42,6 +42,8 @@ def fan_disturbance(time,test_nb=0):
         validation_fan[(time >= 4.) & (time < 6.)] = 35.
         validation_fan[(time >= 6.) & (time < 8.)] = 50.
         validation_fan[(time >= 8.) & (time < 12.)] = 30.
+    elif test_nb == 5:  # TAG A constant fan, no disturbance
+        validation_fan = np.full(time.size, 40.)
     else:
         validation_fan = np.full(time.size, 40.)
         validation_fan[(time >= 3.) & (time < 6.)] = 45.
