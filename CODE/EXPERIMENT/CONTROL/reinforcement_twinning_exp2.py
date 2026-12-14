@@ -50,7 +50,11 @@ n_initial, n_trials = 6, 50
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
 gain_bounds      = np.array([[0., 3.], [0., 70.]])
-optimize_r       = False
+use_affine_feedforward = True  # True tunes kappa, zeta, Kp, Ki using the fixed initial inverse.
+kappa_bounds = (0., 2.)
+zeta_bounds_deg = (-5., 5.)
+baseline_kappa, baseline_zeta_deg = 1., 0.  # Unmodified inverse
+optimize_r = True        # True adds R to either control law.
 lqr_pulse_weight = 0.5
 r_bounds         = (0.0001, 0.1)
 
@@ -63,17 +67,21 @@ gp_only             = False
 use_gp_correction   = True
 alpha_gp            = 0.5
 gp_likelihood_steps = 2  # Set above zero to fit the GP likelihood and affine trend.
-rng = np.random.default_rng(7)
-feedforward         = False
+run_seed = 0
+rng = np.random.default_rng(7 + run_seed)
 ard_active          = use_ard and not gp_only
 
 initial_tau                = 1.3
-initial_coeffs             = np.array([0., 100., 0.3, 5.])
+use_calibration_coeffs     = False  # True fits the initial lift polar to the calibration measurements.
+default_coeffs             = np.array([0., 100., 0.3, 5.])
 twin_tau                   = initial_tau
-twin_coeffs                = initial_coeffs.copy()
 tau_bounds, accept_margin  = (0.3, 5.), 1e-3
-update_trials              = tuple(range(6, n_trials - 6, 6))
-update_feedforward         = True
+update_trials = tuple(range(6, n_trials-6, 6))  # Use () for a fixed-twin comparison.
+feedforward        = True
+update_feedforward = True  # Deploy accepted twin updates in subsequent policies
+if use_affine_feedforward:
+    feedforward = True
+    update_feedforward = False  # Only the prediction twin adapts.
 assimilation_return_weight = 0.
 polar_ridge_alpha          = 1.
 polar_scaling              = 'minmax'
@@ -84,8 +92,13 @@ pulse_switch_weight = 1.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
 
+theta, mu, sigma = 1, 0., 10  # Keep the measurement noise level of this test.
+measurement_std  = sigma / np.sqrt(2. * theta)
+use_twin_noise = False  # Simulated lift only. The bench already measures noisy lift.
+N_MC = 5  # Number of noisy twin rollouts per policy.
+
 encoder_port, fan_port = '/dev/ttyUSB1', '/dev/ttyUSB0'
-times_per_sample, nmean_angle = 5, 10
+times_per_sample, nmean_angle = 5, 10 # number of samples read per lc, number of samples read for the encoder
 motor_resolution, delay_motor = 1600, 1000
 motor_step = np.deg2rad(360. / motor_resolution)
 angle_limit = np.deg2rad(12.)
@@ -95,8 +108,8 @@ settling_time = 2.
 
 time = np.arange(0., duration, dt)
 reference = lift_reference(time, test_nb=1)
-fan = np.rint(fan_disturbance(time, test_nb=5)).astype(int)
-validation_fan = np.rint(fan_disturbance(time, test_nb=5)).astype(int)
+fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
+validation_fan = np.rint(fan_disturbance(time, test_nb=3)).astype(int)
 
 
 # %% Bench calibration and mechanical model
@@ -146,34 +159,54 @@ def lqr_gain(weight):
     return np.linalg.solve(R + Bd.T @ P @ Bd, Bd.T @ P @ Ad).ravel()
 
 
+pi_columns = slice(2, 4) if use_affine_feedforward else slice(0, 2)
+
+
 def policy_r(policies):
-    if policies.shape[-1] == 7:
+    if not optimize_r:
         return np.full(policies.shape[:-1], lqr_pulse_weight)
-    return 10. ** policies[..., 7]  # Optional log10(R) after the feedforward parameters.
+    return 10. ** policies[..., -1]  # Optional log10(R) is always last.
 
 
-def twin_episode(policies, response_tau, coefficients, fan_command):
+def controller_model(policy):
+    """Return the inverse model and its pitch correction for one policy or a batch."""
+    if use_affine_feedforward:
+        return initial_tau, initial_coeffs, policy[..., 0], np.deg2rad(policy[..., 1])
+    return policy[..., 2], policy[..., 3:7].T, 1., 0.
+
+
+def nominal_pitch_command(lift_ref, estimated_fan, coefficients, kappa, zeta):
+    a0, a1, a2, a3 = coefficients
+    inverse_pitch = (lift_ref - a0 - a2 * estimated_fan) / (a1 + a3 * estimated_fan)
+    return np.clip(kappa * inverse_pitch + zeta, -angle_limit, angle_limit)
+
+
+def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0):
     policies = np.atleast_2d(policies)
     count = len(policies)
     state = np.tile(initial_state, (count, 1))
     actual_fan = float(fan_command[0])
     estimated_fan = np.full(count, actual_fan)
     fan_step = dt / response_tau
-    estimate_step = dt / policies[:, 2]
-    controllers = [LiftPI(*policy[:2]) for policy in policies]
+    fan_tau, inverse_coeffs, kappa, zeta = controller_model(policies)
+    estimate_step = dt / fan_tau
+    controllers = [LiftPI(*gains) for gains in policies[:, pi_columns]]
     targets = state[:, 0].copy()
     history = np.zeros((count, len(fan_command), 8))
+    if use_twin_noise:
+        noise = np.random.default_rng(noise_seed).normal(mu, measurement_std, len(fan_command))
     zero = np.zeros(count)
-    a0, a1, a2, a3 = policies[:, 3:7].T
     gains = np.array([lqr_gain(weight) for weight in policy_r(policies)])
     for k, command in enumerate(fan_command):
         if k % pi_steps == 0:
             # Like the rig, hold the last lift sample between PI updates.
             lift = twin_lift(state[:, 0], actual_fan, coefficients)
+            if use_twin_noise:
+                lift += noise[k]  # One shared sample, held until the next PI update.
             nominal_pitch = zero
             if feedforward:
-                nominal_pitch = np.clip((reference[k] - a0 - a2 * estimated_fan)
-                    / (a1 + a3 * estimated_fan), -angle_limit, angle_limit)
+                nominal_pitch = nominal_pitch_command(
+                    reference[k], estimated_fan, inverse_coeffs, kappa, zeta)
             targets = np.array([controller.command(lift[j], reference[k],
                 pi_dt, angle_limit, nominal_pitch[j]) for j, controller in enumerate(controllers)])
 
@@ -225,6 +258,41 @@ def read_lift(readings, wing_angle):
     return float(np.median(lift_samples))
 
 
+# Allow transient lift up to twice the largest absolute lift in the calibration polars.
+lift_limit_gpt = 2. * np.max(np.abs(table))  # gf, verify this margin on the bench
+
+
+def read_lift_gpt(readings, wing_angle):
+    """Return calibrated lift in gf, or None if the batch has no reliable majority."""
+    if basis_type == 'lc_reduced':
+        readings = readings[:4]  # Only these cells enter the calibration.
+    if any(np.size(cell) != times_per_sample for cell in readings):
+        return None
+    samples = np.column_stack(readings).astype(float, copy=False)
+    required = times_per_sample // 2 + 1
+    samples = samples[np.isfinite(samples).all(axis=1)]
+    if len(samples) < required:
+        return None
+
+    # Per-cell Hampel filter within this batch, independent of offset and sign.
+    center = np.median(samples, axis=0)
+    deviation = np.abs(samples - center)
+    sigma = 1.4826 * np.median(deviation, axis=0)
+    # A zero MAD means a majority agree exactly. Keep that common value.
+    valid = deviation <= 3.5 * sigma
+    if np.any(valid.sum(axis=0) < required):
+        return None
+    clean = np.where(valid, samples, center)
+
+    forces = rawToForce(clean.T, ridge_model, basis_type=basis_type, scaler=scaler)
+    lift_samples = forces[0] - lift_no_flow(np.rad2deg(wing_angle))
+    # A faulty majority can fool the median even when the batch is tightly clustered.
+    plausible = np.isfinite(lift_samples) & (np.abs(lift_samples) <= lift_limit_gpt)
+    if plausible.sum() < required:
+        return None
+    return float(np.median(lift_samples[plausible]))
+
+
 def read_pitch():
     pitch = np.deg2rad(get_positionDegree(ser_encoder) - zero_pitch)
     if abs(pitch) > hard_pitch_limit:
@@ -234,7 +302,7 @@ def read_pitch():
 
 
 def plant_episode(policy, fan_command):
-    controller = LiftPI(*policy[:2])
+    controller = LiftPI(*policy[pi_columns])
     gain = lqr_gain(float(policy_r(policy)))
     setDelayMotor_arduino(ser_encoder, 10000)
     gotoPitchAngle_arduino(ser_encoder, zero_pitch)
@@ -245,17 +313,23 @@ def plant_episode(policy, fan_command):
 
     pitch = np.mean([read_pitch() for _ in range(nmean_angle)])
     state = np.array([pitch, 0., pitch])
-    lift = read_lift(list(lc_pool.map(read_one, hx_list)), pitch)
+    for _ in range(3):
+        lift = read_lift_gpt(list(lc_pool.map(read_one, hx_list)), pitch)
+        if lift is not None:
+            break
+    else:
+        stop_fan(ser_fan)
+        raise RuntimeError('No valid initial lift after three batches')
     target = pitch
     estimated_fan = float(duty)
-    estimate_step = dt / policy[2]
-    a0, a1, a2, a3 = policy[3:7]
+    fan_tau, inverse_coeffs, kappa, zeta = controller_model(policy)
+    estimate_step = dt / fan_tau
     history = np.empty((len(fan_command), 8))
     sample_times = np.empty(len(fan_command))
     lift_ticks = np.empty(len(fan_command), dtype=int)
     lift_tick = 0
     pending_reads = []
-    overruns = late_lift_reads = 0
+    overruns = late_lift_reads = rejected_lift_reads = 0
     t0 = clock.perf_counter()
     for k, command in enumerate(fan_command):
         tick_start = clock.perf_counter()
@@ -270,8 +344,13 @@ def plant_episode(policy, fan_command):
         if k % pi_steps == 0:
             if pending_reads:
                 if all(read.done() for read in pending_reads):
-                    lift = read_lift([read.result() for read in pending_reads], pitch)
-                    lift_tick = k
+                    new_lift = read_lift_gpt([read.result() for read in pending_reads], pitch)
+                    if new_lift is not None:
+                        lift = new_lift
+                        lift_tick = k
+                    else:
+                        # Keep the previous reading and its tick so assimilation skips this batch.
+                        rejected_lift_reads += 1
                     pending_reads = []
                 else:
                     late_lift_reads += 1
@@ -280,8 +359,8 @@ def plant_episode(policy, fan_command):
                 pending_reads = [lc_pool.submit(read_one, cell) for cell in hx_list]
             nominal_pitch = 0.
             if feedforward:
-                nominal_pitch = np.clip((reference[k] - a0 - a2 * estimated_fan)
-                    / (a1 + a3 * estimated_fan), -angle_limit, angle_limit)
+                nominal_pitch = nominal_pitch_command(
+                    reference[k], estimated_fan, inverse_coeffs, kappa, zeta)
             target = controller.command(lift, reference[k], pi_dt, angle_limit, nominal_pitch)
         lift_ticks[k] = lift_tick
 
@@ -315,6 +394,8 @@ def plant_episode(policy, fan_command):
         print(f'{overruns} control intervals exceeded {dt:.3f} s', flush=True)
     if late_lift_reads:
         print(f'{late_lift_reads} PI updates reused the previous lift sample', flush=True)
+    if rejected_lift_reads:
+        print(f'{rejected_lift_reads} lift batches rejected by the filter', flush=True)
     return history, sample_times, lift_ticks
 
 
@@ -328,37 +409,47 @@ def replay_angles(recorded_pulses, start_state):
     return free_angles
 
 
+def polar_matrix(alpha, duty):
+    return np.column_stack([np.ones(alpha.size), alpha, duty, duty * alpha])
+
+
 def replay_matrix(tau, fan_command, free_angles, lift_ticks):
     """Polar features using predicted airflow, never the plant's hidden fan state."""
     b = dt / tau
     airflow = fan_command[0] + lfilter([0., b], [1., -(1. - b)], fan_command - fan_command[0])
-    # Compare replay and bench lift with the same sample-and-hold timing.
-    alpha = np.take_along_axis(np.asarray(free_angles), lift_ticks, axis=-1).ravel()
-    duty = airflow[lift_ticks].ravel()
-    return np.column_stack([np.ones(alpha.size), alpha, duty, duty * alpha])
+    # Keep the initial reading and each new lift sample once, even if its value repeats.
+    fresh = lift_ticks == np.arange(len(fan_command))
+    alpha = np.asarray(free_angles)[fresh]
+    duty = airflow[lift_ticks[fresh]]
+    return polar_matrix(alpha, duty), fresh
 
 
-def assimilation_terms(prediction, measured_lift, return_scale):
-    lift_mse = float(np.mean((prediction - measured_lift)**2))
+def assimilation_terms(prediction, measured_lift, return_scale, fresh):
+    measured = measured_lift[fresh]
+    lift_mse = float(np.mean((prediction - measured)**2))
     if not assimilation_return_weight:
         return lift_mse, 0.
     # Recorded pitch commands and pulses are shared, so their costs cancel.
-    cost_gap = np.mean((prediction - reference)**2 - (measured_lift - reference)**2, axis=-1)
+    episode, tick = np.nonzero(fresh)
+    gap = (prediction - reference[tick])**2 - (measured - reference[tick])**2
+    cost_gap = np.bincount(episode, weights=gap) / fresh.sum(axis=1)
     return lift_mse, float(np.mean((cost_gap / return_scale)**2))
 
 
-def refine_polar(design, coefficients, measured_lift, return_scale):
+def refine_polar(design, coefficients, measured_lift, return_scale, fresh, ridge_alpha):
     """Minimize lift error, ridge regularization and the per-episode return error."""
-    basis = design.reshape(*measured_lift.shape, -1)
-    mean_basis_t = basis.swapaxes(1, 2) / measured_lift.shape[1]
+    counts = fresh.sum(axis=1)
+    basis = np.zeros((*measured_lift.shape, design.shape[1]))
+    basis[fresh] = design
+    mean_basis_t = basis.swapaxes(1, 2) / counts[:, None, None]
     gram = mean_basis_t @ basis
     initial_error = basis @ coefficients - reference
-    cost_gap = np.mean(initial_error**2 - (measured_lift - reference)**2, axis=1)
+    cost_gap = np.mean(initial_error**2 - (measured_lift - reference)**2, axis=1, where=fresh)
     cost_slope = (mean_basis_t @ initial_error[..., None])[..., 0]
 
     # Around the ridge optimum, the lift-plus-ridge loss grows quadratically.
-    lift_curvature = gram.mean(axis=0)
-    lift_curvature[1:, 1:] += np.eye(3) * polar_ridge_alpha / measured_lift.size
+    lift_curvature = np.average(gram, axis=0, weights=counts)
+    lift_curvature[1:, 1:] += np.eye(3) * ridge_alpha / counts.sum()
     weight = assimilation_return_weight / return_scale**2
 
     def objective(change):
@@ -373,8 +464,8 @@ def refine_polar(design, coefficients, measured_lift, return_scale):
     return coefficients + result.x
 
 
-def fit_polar(tau, free_angles, lift_ticks, measured_lift, return_scale):
-    matrix = replay_matrix(tau, fan, free_angles, lift_ticks)
+def fit_polar_ridge(matrix, measured_lift, fresh=None, return_scale=None):
+    """Use the same feature scaling and Ridge penalty for calibration and replay."""
     features = matrix[:, 1:]
     ranges = np.ptp(features, axis=0)
     if polar_scaling == 'minmax':
@@ -387,22 +478,28 @@ def fit_polar(tau, free_angles, lift_ticks, measured_lift, return_scale):
 
     scaled_features = (features - offset) / scale
     ridge = Ridge(alpha=polar_ridge_alpha)
-    ridge.fit(scaled_features, measured_lift.ravel())
+    ridge.fit(scaled_features, measured_lift if fresh is None else measured_lift[fresh])
     scaled_coefficients = np.r_[ridge.intercept_, ridge.coef_]
-    if assimilation_return_weight:
+    if fresh is not None and assimilation_return_weight:
         design = np.column_stack([matrix[:, 0], scaled_features])
-        scaled_coefficients = refine_polar(design, scaled_coefficients, measured_lift, return_scale)
+        scaled_coefficients = refine_polar(design, scaled_coefficients, measured_lift,
+                                           return_scale, fresh, ridge.alpha)
     # Undo feature scaling so the twin can use alpha and duty directly.
     slopes = scaled_coefficients[1:] / scale
-    coefficients = np.r_[scaled_coefficients[0] - offset @ slopes, slopes]
-    prediction = (matrix @ coefficients).reshape(measured_lift.shape)
-    lift_mse, return_mse = assimilation_terms(prediction, measured_lift, return_scale)
+    return np.r_[scaled_coefficients[0] - offset @ slopes, slopes]
+
+
+def fit_polar(tau, free_angles, lift_ticks, measured_lift, return_scale):
+    matrix, fresh = replay_matrix(tau, fan, free_angles, lift_ticks)
+    coefficients = fit_polar_ridge(matrix, measured_lift, fresh, return_scale)
+    prediction = matrix @ coefficients
+    lift_mse, return_mse = assimilation_terms(prediction, measured_lift, return_scale, fresh)
     return coefficients, lift_mse + assimilation_return_weight * return_mse
 
 
 def replay_losses(tau, coefficients, free_angles, lift_ticks, measured_lift, return_scale):
-    prediction = replay_matrix(tau, fan, free_angles, lift_ticks) @ coefficients
-    return assimilation_terms(prediction.reshape(measured_lift.shape), measured_lift, return_scale)
+    matrix, fresh = replay_matrix(tau, fan, free_angles, lift_ticks)
+    return assimilation_terms(matrix @ coefficients, measured_lift, return_scale, fresh)
 
 
 def cost_samples(history):
@@ -418,45 +515,81 @@ def score(history):
 
 
 def gain_penalty(policies):
-    gains = np.asarray(policies)[..., :2]
+    gains = np.asarray(policies)[..., pi_columns]
     proximity = np.maximum(1. - gains / gain_edge_widths, 0.)
     return gain_edge_weight * np.sum(proximity**2, axis=-1)
 
 
+# %% Initial aerodynamic coefficients for the twin and controller inverse
+if use_calibration_coeffs:
+    # Each duty has its own measured pitch angles. Use them before interpolation.
+    alpha_cal = np.deg2rad(np.concatenate(pitch_list))
+    duty_cal = np.repeat(duties, [len(pitch) for pitch in pitch_list])
+    lift_cal = np.concatenate([forces[0] - lift_no_flow(pitch)
+                               for pitch, forces in zip(pitch_list, force_polars)])
+    initial_coeffs = fit_polar_ridge(polar_matrix(alpha_cal, duty_cal), lift_cal)
+    print('Calibration polar [a0,a1,a2,a3]:', np.round(initial_coeffs, 4), flush=True)
+else:
+    initial_coeffs = default_coeffs.copy()
+twin_coeffs = initial_coeffs.copy()
+
+
 # %% Continuous candidates and twin predictions
-search_bounds = np.vstack([gain_bounds, np.log10(r_bounds)]) if optimize_r else gain_bounds
+search_bounds = gain_bounds
+control_names = ['Kp', 'Ki']
+if use_affine_feedforward:
+    search_bounds = np.vstack([kappa_bounds, zeta_bounds_deg, gain_bounds])
+    control_names = ['kappa', 'zeta_deg'] + control_names
+if optimize_r:
+    search_bounds = np.vstack([search_bounds, np.log10(r_bounds)])
+    control_names.append('log10_R')
 lower, upper = search_bounds.T
 control_span = upper - lower
 n_controls = len(search_bounds)
-control_columns = [0, 1, 7] if optimize_r else [0, 1]
-policy_offset = np.r_[lower[:2], initial_tau, initial_coeffs, lower[2:]]
-policy_scale = np.r_[upper[:2] - lower[:2], tau_bounds[1] - tau_bounds[0],
-                     coefficient_scales, upper[2:] - lower[2:]]
+if use_affine_feedforward:
+    # The fixed inverse needs no extra columns in the GP input.
+    control_columns = list(range(n_controls))
+    policy_offset, policy_scale = lower, control_span
+else:
+    control_columns = [0, 1, 7] if optimize_r else [0, 1]
+    policy_offset = np.r_[lower[:2], initial_tau, initial_coeffs, lower[2:]]
+    policy_scale = np.r_[control_span[:2], tau_bounds[1] - tau_bounds[0],
+                         coefficient_scales, control_span[2:]]
 
 
 def pack_policies(controls, controller_tau, controller_coeffs):
-    """Archive Kp, Ki, feedforward parameters and the optional log10(R)."""
+    """Include the controller model in the archive only for the original law."""
     controls = np.atleast_2d(controls)
+    if use_affine_feedforward:
+        return controls
     return np.column_stack([controls[:, :2], np.full(len(controls), controller_tau),
                             np.tile(controller_coeffs, (len(controls), 1)), controls[:, 2:]])
 
 
 def new_candidates(lo, hi, generator):
     points = generator.uniform(lo, hi, size=(n_candidates, n_controls))
-    points[:4, :2] = [(lo[0], lo[1]), (lo[0], hi[1]),
-                      (hi[0], lo[1]), (hi[0], hi[1])]
-    # Include fresh edge points too, since the best gains may lie on a boundary.
-    points[4:8, 0], points[8:12, 0] = lo[0], hi[0]
-    points[12:16, 1], points[16:20, 1] = lo[1], hi[1]
-    if optimize_r:
-        points[20:24, 2], points[24:28, 2] = lo[2], hi[2]
+    kp_lo, ki_lo = lo[pi_columns]
+    kp_hi, ki_hi = hi[pi_columns]
+    points[:4, pi_columns] = [(kp_lo, ki_lo), (kp_lo, ki_hi),
+                              (kp_hi, ki_lo), (kp_hi, ki_hi)]
+    # Sample both boundaries of each control, including kappa, zeta and optional R.
+    for j in range(n_controls):
+        start = 4 + 8 * j
+        points[start:start + 4, j] = lo[j]
+        points[start + 4:start + 8, j] = hi[j]
     return points
 
 
 def twin_costs(policies):
     if gp_only:
         return np.zeros(len(policies))
-    return score(twin_episode(policies, twin_tau, twin_coeffs, fan))
+    if not use_twin_noise:
+        return score(twin_episode(policies, twin_tau, twin_coeffs, fan))
+    # Reuse the same traces for every policy, including after twin updates.
+    costs = [score(twin_episode(policies, twin_tau, twin_coeffs, fan,
+                                noise_seed=[run_seed, 4, repeat]))
+             for repeat in range(N_MC)]
+    return np.mean(costs, axis=0)
 
 
 def learn_ard(controller_tau, controller_coeffs):
@@ -524,8 +657,10 @@ def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
 
 # %% Baseline and random initial policies
 baseline_controls = baseline_gains
+if use_affine_feedforward:
+    baseline_controls = np.r_[baseline_kappa, baseline_zeta_deg, baseline_controls]
 if optimize_r:
-    baseline_controls = np.r_[baseline_gains, np.log10(np.clip(lqr_pulse_weight, *r_bounds))]
+    baseline_controls = np.r_[baseline_controls, np.log10(np.clip(lqr_pulse_weight, *r_bounds))]
 initial_controls = np.vstack([baseline_controls,
                               rng.uniform(lower, upper, size=(n_initial - 1, n_controls))])
 
@@ -614,9 +749,10 @@ for trial in range(n_trials):
     measured_scores.append(score(record))
     objective_scores.append(measured_scores[-1] + gain_penalty(policy))
     twin_scores.append(virtual_score)
-    kp, ki = policy[:2]
+    kp, ki = policy[pi_columns]
+    affine_info = f'kappa={policy[0]:.4f}  zeta={policy[1]:.4f} deg  ' if use_affine_feedforward else ''
     score_fit = 'best' if objective_scores[-1] == min(objective_scores) else 'worse'
-    print(f'Trial {trial + 1:2d}  Kp={kp:.4f}  Ki={ki:.4f}  R={float(policy_r(policy)):.5g}  '
+    print(f'Trial {trial + 1:2d}  {affine_info}Kp={kp:.4f}  Ki={ki:.4f}  R={float(policy_r(policy)):.5g}  '
           f'cost={measured_scores[-1]:.3f}  objective={objective_scores[-1]:.3f}  '
           f'RMSE={np.sqrt(np.mean((record[:, 0] - reference)**2)):.3f} gf: {score_fit}', flush=True)
 
@@ -694,9 +830,27 @@ elif best_section == 'posterior':
 else:
     raise ValueError(f'Unknown policy selection method {best_section!r}')
 
+selected = selected_policies[:, pi_columns]
 selected_r = policy_r(selected_policies)
 best_policy = selected_policies[best_trial]
+best_gains = selected[best_trial]
+best_r = selected_r[best_trial]
 baseline, best = episodes[0], episodes[best_trial]
+
+# Report the tuned parameters in physical units, including R rather than log10(R).
+parameter_names = control_names.copy()
+selected_parameters = selected_policies[:, control_columns].copy()
+if optimize_r:
+    parameter_names[-1] = 'R'
+    selected_parameters[:, -1] = selected_r
+best_parameters = selected_parameters[best_trial]
+if use_affine_feedforward:
+    controller_tau_history = np.full(n_trials, initial_tau)
+    controller_coeff_history = np.tile(initial_coeffs, (n_trials, 1))
+else:
+    controller_tau_history = selected_policies[:, 2]
+    controller_coeff_history = selected_policies[:, 3:7]
+
 print(f'Validating the baseline and {best_section}-selected policy', flush=True)
 baseline_validation, baseline_validation_time, baseline_validation_lift_ticks = plant_episode(
     selected_policies[0], validation_fan)
@@ -705,13 +859,12 @@ lc_pool.shutdown()
 ser_encoder.close()
 ser_fan.close()
 
-# Display the Kp–Ki slice at the best measured R.
-kp_plot = np.linspace(lower[0], upper[0], plot_points)
-ki_plot = np.linspace(lower[1], upper[1], plot_points)
+# Hold all other controls at their selected values on the Kp–Ki surrogate map.
+kp_plot = np.linspace(*gain_bounds[0], plot_points)
+ki_plot = np.linspace(*gain_bounds[1], plot_points)
 plot_gains = np.array([(kp, ki) for kp in kp_plot for ki in ki_plot])
-plot_controls = plot_gains
-if optimize_r:
-    plot_controls = np.column_stack([plot_gains, np.full(len(plot_gains), best_policy[7])])
+plot_controls = np.tile(best_policy[control_columns], (len(plot_gains), 1))
+plot_controls[:, pi_columns] = plot_gains
 plot_policies = pack_policies(plot_controls, controller_tau, controller_coeffs)
 plot_twin_scores = twin_costs(plot_policies)
 mean, std = predict(plot_policies, plot_twin_scores)
@@ -723,9 +876,16 @@ if gp_likelihood_steps and not gp_only and use_gp_correction:
           f'episode noise std={noise_std:.3g}', flush=True)
 
 
-print(f'Best policy Kp={best_policy[0]:.4f}, Ki={best_policy[1]:.4f}, R={selected_r[best_trial]:.5g}')
+best_affine = f'kappa={best_policy[0]:.4f}, zeta={best_policy[1]:.4f} deg, ' if use_affine_feedforward else ''
+print(f'Best policy {best_affine}Kp={best_gains[0]:.4f}, Ki={best_gains[1]:.4f}, R={best_r:.5g}')
+print(f'Training objective {objective_scores[0]:.3f} -> {objective_scores[best_trial]:.3f}')
 print(f'Training cost {score(baseline):.3f} -> {score(best):.3f}')
 print(f'Validation cost {score(baseline_validation):.3f} -> {score(best_validation):.3f}')
+tracking_rmse = np.sqrt(np.mean((np.asarray(episodes)[:, :, 0] - reference)**2, axis=1))
+validation_rmse = np.array([np.sqrt(np.mean((record[:, 0] - reference)**2))
+                            for record in [baseline_validation, best_validation]])
+print(f'Tracking RMSE: training {tracking_rmse[0]:.3f} -> {tracking_rmse[best_trial]:.3f} gf; '
+      f'validation {validation_rmse[0]:.3f} -> {validation_rmse[1]:.3f} gf')
 
 output_dir = HERE / 'output_data'
 output_dir.mkdir(exist_ok=True)
@@ -735,7 +895,14 @@ np.savez_compressed(
     history_columns=['lift_gf', 'wing_rad', 'wing_rad_s', 'motor_rad', 'target_rad',
                      'pulses', 'fan_command_pct', 'estimated_fan_pct'],
     episodes=episodes, episode_times=episode_times, episode_lift_ticks=episode_lift_ticks,
+    gain_bounds=gain_bounds, initial_gains=initial_controls[:, pi_columns],
+    use_affine_feedforward=use_affine_feedforward, control_names=control_names, control_columns=control_columns,
+    parameter_names=parameter_names, selected_parameters=selected_parameters, best_parameters=best_parameters,
     selected_policies=selected_policies, selected_r=selected_r, best_policy=best_policy,
+    selected_gains=selected, best_gains=best_gains, best_r=best_r,
+    policy_offset=policy_offset, policy_scale=policy_scale,
+    gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
+    tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
     best_trial=best_trial, best_section=best_section, measured_scores=measured_scores,
     posterior_objectives=posterior_objectives,
     objective_scores=objective_scores, twin_scores=twin_scores,
@@ -745,14 +912,27 @@ np.savez_compressed(
     best_validation_lift_ticks=best_validation_lift_ticks,
     candidate_pools=candidate_pools, candidate_twin_scores=candidate_twin_scores,
     proposal_lower=proposal_lower, proposal_upper=proposal_upper, expected_improvement=ei_history,
+    initial_tau=initial_tau, initial_coeffs=initial_coeffs, twin_tau=twin_tau, twin_coeffs=twin_coeffs,
+    controller_tau=controller_tau, controller_coeffs=controller_coeffs,
+    controller_tau_history=controller_tau_history, controller_coeff_history=controller_coeff_history,
     tau_trials=tau_trials, tau_history=tau_history, tau_updates=np.asarray(updates).reshape(-1, 6),
     coefficient_history=coefficient_history, coefficient_fits=np.asarray(coefficient_fits).reshape(-1, 4),
     assimilation_validation_losses=np.asarray(assimilation_validation_losses).reshape(-1, 2),
-    assimilation_accepted=assimilation_accepted, initial_controls=initial_controls,
+    assimilation_accepted=np.asarray(assimilation_accepted, dtype=bool), initial_controls=initial_controls,
+    assimilation_return_scale=assimilation_return_scale,
+    use_calibration_coeffs=use_calibration_coeffs, cal_nb=cal_nb, polar_nb=polar_nb,
+    polar_ridge_alpha=polar_ridge_alpha, polar_scaling=polar_scaling,
+    polar_alpha_unit='rad', polar_duty_unit='percent',
+    use_ard=use_ard, ard_active=ard_active, initial_length_scale=initial_length_scale,
+    ard_length_bounds=ard_length_bounds, ard_width_multiplier=ard_width_multiplier,
+    ard_max_half_width=ard_max_half_width, ard_face_margin=ard_face_margin,
     ard_fit_trials=ard_fit_trials, ard_length_history=np.asarray(ard_length_history).reshape(-1, n_controls),
     ard_reference_history=np.asarray(ard_reference_history).reshape(-1, n_controls),
     trial_taus=trial_taus, trial_coeffs=trial_coeffs, initial_state=initial_state,
     dt=dt, model_dt=dt, pi_dt=pi_dt, lqr_dt=lqr_dt,
+    n_candidates=n_candidates, n_initial=n_initial, n_trials=n_trials, run_seed=run_seed,
+    theta=theta, mu=mu, sigma=sigma, measurement_std=measurement_std, use_twin_noise=use_twin_noise, N_MC=N_MC,
+    lqr_pulse_weight=lqr_pulse_weight, optimize_r=optimize_r, r_bounds=r_bounds,
     alpha_cost=alpha_cost, pulse_switch_weight=pulse_switch_weight, search_bounds=search_bounds,
     gp_only=gp_only, use_gp_correction=use_gp_correction, update_feedforward=update_feedforward,
     alpha_gp=alpha_gp, gp_likelihood_steps=gp_likelihood_steps,
@@ -764,13 +944,27 @@ np.savez_compressed(
 )
 print(f'Saved {result_path}')
 
+# %% Plots
 fig, ax = plt.subplots(4, 1, figsize=(9, 10))
 trials = np.arange(1, n_trials + 1)
+mode_name = 'GP only' if gp_only else ('Reinforcement twinning' if update_trials else 'GP + fixed model')
+if not gp_only and not use_gp_correction:
+    mode_name = 'Adaptive twin only' if update_trials else 'Fixed twin only'
 ax[0].plot(trials, objective_scores, 'o', label='Tested policy')
 ax[0].plot(trials, np.minimum.accumulate(objective_scores), label='Best so far')
-ax[0].set(xlabel='Plant trial', ylabel='Search objective')
-ax[1].step(tau_trials + [n_trials], tau_history + [twin_tau], where='post', label='Twin estimate')
-ax[1].set(xlabel='Plant trial', ylabel='Fan time constant (s)')
+ax[0].set_xlabel('Plant trial')
+ax[0].set_ylabel('Search objective')
+slice_label = f'R={best_r:.4g}'
+if use_affine_feedforward:
+    slice_label = f'κ={best_policy[0]:.3f}, ζ={best_policy[1]:.3f}°, {slice_label}'
+ax[0].set_title(f'{mode_name}, best Kp={best_gains[0]:.3f}, Ki={best_gains[1]:.3f}, {slice_label}')
+if gp_only:
+    ax[1].plot(trials, tracking_rmse, label='Tested policy')
+    ax[1].set_ylabel('Lift RMSE (gf)')
+else:
+    ax[1].step(tau_trials + [n_trials], tau_history + [twin_tau], where='post', label='Twin estimate')
+    ax[1].set_ylabel('Fan time constant (s)')
+ax[1].set_xlabel('Plant trial')
 for axis, old, new, title in (
     (ax[2], baseline, best, 'Training fan profile'),
     (ax[3], baseline_validation, best_validation, 'Validation fan profile'),
@@ -788,9 +982,12 @@ fig.tight_layout()
 fig_surrogate, ax_surrogate = plt.subplots(figsize=(8, 6))
 image = ax_surrogate.pcolormesh(kp_plot, ki_plot,
     plot_objective_mean.reshape(plot_points, plot_points).T, shading='nearest', cmap='viridis')
-ax_surrogate.scatter(selected_policies[:, 0], selected_policies[:, 1],
-    c='white', edgecolors='black', s=40, label='Tested gains (all R)' if optimize_r else 'Tested gains')
-for i, (x, y) in enumerate(selected_policies[:, :2], start=1):
+tested_label = 'Tested gains (all R)' if optimize_r else 'Tested gains'
+if use_affine_feedforward:
+    tested_label = 'Tested gains (all κ, ζ and R)' if optimize_r else 'Tested gains (all κ and ζ)'
+ax_surrogate.scatter(selected[:, 0], selected[:, 1],
+    c='white', edgecolors='black', s=40, label=tested_label)
+for i, (x, y) in enumerate(selected[:, :2], start=1):
     ax_surrogate.annotate(
         str(i), (x, y),
         xytext=(5, 5),
@@ -801,11 +998,11 @@ for i, (x, y) in enumerate(selected_policies[:, :2], start=1):
 predicted_best = plot_gains[int(np.argmin(plot_objective_mean))]
 ax_surrogate.scatter(*predicted_best, c='red', edgecolors='black', marker='*', s=160,
     label='Lowest predicted objective on display grid')
-ax_surrogate.scatter(*best_policy[:2], c='yellow', edgecolors='black', marker='*', s=160,
+ax_surrogate.scatter(*best_gains, c='yellow', edgecolors='black', marker='*', s=160,
     label=f'Selected policy ({best_section})')
 ax_surrogate.set_xlabel('Kp')
 ax_surrogate.set_ylabel('Ki')
-ax_surrogate.set_title(f'Final surrogate at R={selected_r[best_trial]:.4g}')
+ax_surrogate.set_title(f'Final surrogate ({mode_name}) at {slice_label}')
 ax_surrogate.legend()
 cost_label = 'Predicted cost with gain penalty' if gain_edge_weight else 'Predicted episode cost'
 fig_surrogate.colorbar(image, ax=ax_surrogate, label=cost_label)
