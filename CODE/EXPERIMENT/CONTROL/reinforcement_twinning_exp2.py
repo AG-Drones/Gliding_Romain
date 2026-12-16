@@ -101,7 +101,7 @@ encoder_port, fan_port = '/dev/ttyUSB1', '/dev/ttyUSB0'
 times_per_sample, nmean_angle = 5, 10 # number of samples read per lc, number of samples read for the encoder
 motor_resolution, delay_motor = 1600, 1000
 motor_step = np.deg2rad(360. / motor_resolution)
-angle_limit = np.deg2rad(12.)
+angle_limit = np.deg2rad(15.)
 hard_pitch_limit = np.deg2rad(17.)
 max_pulses = 1
 settling_time = 2.
@@ -109,6 +109,7 @@ settling_time = 2.
 time = np.arange(0., duration, dt)
 reference = lift_reference(time, test_nb=1)
 fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
+fan[fan == 30] = 35
 validation_fan = np.rint(fan_disturbance(time, test_nb=3)).astype(int)
 
 
@@ -502,16 +503,22 @@ def replay_losses(tau, coefficients, free_angles, lift_ticks, measured_lift, ret
     return assimilation_terms(matrix @ coefficients, measured_lift, return_scale, fresh)
 
 
-def cost_samples(history):
-    lift_error_sq = (history[..., 0] - reference)**2
+def lift_mse(history, lift_ticks=None):
+    if lift_ticks is None:
+        # The twin generates one new reading at each PI update.
+        error = history[..., ::pi_steps, 0] - reference[::pi_steps]
+        return np.mean(error**2, axis=-1)
+    # On the bench, count the initial reading and each accepted batch once.
+    fresh = np.asarray(lift_ticks) == np.arange(len(reference))
+    return np.mean((history[..., 0] - reference)**2, axis=-1, where=fresh)
+
+
+def score(history, lift_ticks=None):
     angle_changes = np.diff(np.rad2deg(history[..., ::pi_steps, 4]), axis=-1)
     pulse_changes = np.diff(history[..., ::lqr_steps, 5], axis=-1)
-    return lift_error_sq, alpha_cost * angle_changes**2, pulse_switch_weight * pulse_changes**2
-
-
-def score(history):
-    lift_cost, pitch_cost, pulse_cost = cost_samples(history)
-    return lift_cost.mean(axis=-1) + pitch_cost.mean(axis=-1) + pulse_cost.mean(axis=-1)
+    return (lift_mse(history, lift_ticks)
+            + np.mean(alpha_cost * angle_changes**2, axis=-1)
+            + np.mean(pulse_switch_weight * pulse_changes**2, axis=-1))
 
 
 def gain_penalty(policies):
@@ -687,6 +694,7 @@ proposal_upper = np.full_like(proposal_lower, np.nan)
 candidate_twin_scores = np.full((n_trials, n_candidates), np.nan)
 ei_history = np.full((n_trials, n_candidates), np.nan)
 gp_hyperparameter_history = np.full((n_trials, 3), np.nan)
+tracking_rmse = np.empty(n_trials)
 trial_taus = np.zeros(n_trials)
 trial_coeffs = np.zeros((n_trials, 4))
 controller_tau, controller_coeffs = initial_tau, initial_coeffs
@@ -746,7 +754,8 @@ for trial in range(n_trials):
     episodes.append(record)
     if not gp_only and update_trials:
         free_angle_records.append(replay_angles(record[:, 5], record[0, 1:4]))
-    measured_scores.append(score(record))
+    measured_scores.append(score(record, lift_ticks))
+    tracking_rmse[trial] = np.sqrt(lift_mse(record, lift_ticks))
     objective_scores.append(measured_scores[-1] + gain_penalty(policy))
     twin_scores.append(virtual_score)
     kp, ki = policy[pi_columns]
@@ -754,7 +763,7 @@ for trial in range(n_trials):
     score_fit = 'best' if objective_scores[-1] == min(objective_scores) else 'worse'
     print(f'Trial {trial + 1:2d}  {affine_info}Kp={kp:.4f}  Ki={ki:.4f}  R={float(policy_r(policy)):.5g}  '
           f'cost={measured_scores[-1]:.3f}  objective={objective_scores[-1]:.3f}  '
-          f'RMSE={np.sqrt(np.mean((record[:, 0] - reference)**2)):.3f} gf: {score_fit}', flush=True)
+          f'RMSE={tracking_rmse[trial]:.3f} gf: {score_fit}', flush=True)
 
     twin_updated = False
     if not gp_only and trial + 1 in update_trials:
@@ -879,11 +888,12 @@ if gp_likelihood_steps and not gp_only and use_gp_correction:
 best_affine = f'kappa={best_policy[0]:.4f}, zeta={best_policy[1]:.4f} deg, ' if use_affine_feedforward else ''
 print(f'Best policy {best_affine}Kp={best_gains[0]:.4f}, Ki={best_gains[1]:.4f}, R={best_r:.5g}')
 print(f'Training objective {objective_scores[0]:.3f} -> {objective_scores[best_trial]:.3f}')
-print(f'Training cost {score(baseline):.3f} -> {score(best):.3f}')
-print(f'Validation cost {score(baseline_validation):.3f} -> {score(best_validation):.3f}')
-tracking_rmse = np.sqrt(np.mean((np.asarray(episodes)[:, :, 0] - reference)**2, axis=1))
-validation_rmse = np.array([np.sqrt(np.mean((record[:, 0] - reference)**2))
-                            for record in [baseline_validation, best_validation]])
+print(f'Training cost {measured_scores[0]:.3f} -> {measured_scores[best_trial]:.3f}')
+validation_records = np.stack([baseline_validation, best_validation])
+validation_lift_ticks = np.stack([baseline_validation_lift_ticks, best_validation_lift_ticks])
+validation_costs = score(validation_records, validation_lift_ticks)
+validation_rmse = np.sqrt(lift_mse(validation_records, validation_lift_ticks))
+print(f'Validation cost {validation_costs[0]:.3f} -> {validation_costs[1]:.3f}')
 print(f'Tracking RMSE: training {tracking_rmse[0]:.3f} -> {tracking_rmse[best_trial]:.3f} gf; '
       f'validation {validation_rmse[0]:.3f} -> {validation_rmse[1]:.3f} gf')
 
@@ -902,7 +912,7 @@ np.savez_compressed(
     selected_gains=selected, best_gains=best_gains, best_r=best_r,
     policy_offset=policy_offset, policy_scale=policy_scale,
     gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
-    tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
+    fresh_lift_cost=True, tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
     best_trial=best_trial, best_section=best_section, measured_scores=measured_scores,
     posterior_objectives=posterior_objectives,
     objective_scores=objective_scores, twin_scores=twin_scores,

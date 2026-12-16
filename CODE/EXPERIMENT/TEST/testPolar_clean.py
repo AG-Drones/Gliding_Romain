@@ -21,10 +21,10 @@ CAL_NUMBER_p = '1'
 CAL_NUMBER_w = '1'
 
 folder_polar = '../CALIBRATION/data/polar/polar_{}/'.format(CAL_NUMBER_p)
-folder_weight = '../CALIBRATION/data/weight_output/CALIBRATION_{}/lc/'.format(CAL_NUMBER_w) #+ 'lc_reduced/'
+folder_weight = '../CALIBRATION/data/weight_output/CALIBRATION_{}/lc_reduced/'.format(CAL_NUMBER_w) #+ 'lc_reduced/'
 
 #### Basis type
-basis_type = 'lc'
+basis_type = 'lc_reduced'
 
 #### Load ridge model 
 ridge_model     = joblib.load(folder_weight + "ridge_model.joblib")
