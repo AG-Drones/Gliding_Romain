@@ -44,7 +44,7 @@ basis_type = 'lc_reduced'
 
 best_section = 'posterior'  # 'greedy' selects the lowest measured objective.
 dt, duration = 0.005, 15.
-pi_dt, lqr_dt = 0.1, 0.005
+pi_dt, lqr_dt = 0.1, 0.01
 pi_steps, lqr_steps = round(pi_dt / dt), round(lqr_dt / dt)
 n_initial, n_trials = 6, 30
 n_candidates, plot_points = 100, 15
@@ -333,6 +333,7 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
     sample_times[0] = 0.
     lift_ticks[0] = lift_tick = 0
     previous_k = -1
+    lqr_starts = []
     last_pi = 0.
     pending_reads = []
     overruns = late_lift_reads = rejected_lift_reads = 0
@@ -387,6 +388,8 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
 
         pulse = 0
         if k // lqr_steps > previous_k // lqr_steps:
+            # Include the encoder read and PI work for this LQR cycle, even with no pulse.
+            lqr_starts.append(tick_start - t0)
             requested = pulse_command(state, target, gain, motor_step, angle_limit, max_pulses)
             pulse = int(np.sign(requested))
 
@@ -424,7 +427,8 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
     history[missed] = history[source[missed]]
     history[missed, 3] += motor_step * history[missed, 5]
     history[missed, 5] = 0.
-    return history, sample_times[source], lift_ticks[source]
+    mean_dt_lqr = np.mean(np.diff(lqr_starts)) if len(lqr_starts) > 1 else np.nan
+    return history, sample_times[source], lift_ticks[source], mean_dt_lqr
 
 
 def replay_angles(recorded_pulses, start_state):
@@ -718,6 +722,7 @@ setToleranceMotor_arduino(ser_encoder, np.rad2deg(motor_step))
 
 selected_policies, measured_scores, episodes, twin_scores = [], [], [], []
 objective_scores, episode_times, episode_lift_ticks = [], [], []
+plant_dt_lqr = []  # Mean start-to-start LQR interval in seconds for each training episode.
 free_angle_records = []
 tau_trials, tau_history = [0], [twin_tau]
 coefficient_history, coefficient_fits = [twin_coeffs.copy()], []
@@ -780,7 +785,8 @@ for trial in range(n_trials):
             ei_history[trial] = acquisition
 
     print(f'Running plant trial {trial + 1}/{n_trials}', flush=True)
-    record, sample_times, lift_ticks = plant_episode(policy, fan)
+    record, sample_times, lift_ticks, mean_dt_lqr = plant_episode(policy, fan)
+    plant_dt_lqr.append(mean_dt_lqr)
     episode_times.append(sample_times)
     episode_lift_ticks.append(lift_ticks)
     selected_policies.append(policy.copy())
@@ -892,10 +898,10 @@ else:
     controller_coeff_history = selected_policies[:, 3:7]
 
 print(f'Validating the baseline and {best_section}-selected policy', flush=True)
-baseline_validation, baseline_validation_time, baseline_validation_lift_ticks = plant_episode(
-    selected_policies[0], validation_profile, smooth_fan=True)
-best_validation, best_validation_time, best_validation_lift_ticks = plant_episode(
-    best_policy, validation_profile, smooth_fan=True)
+(baseline_validation, baseline_validation_time, baseline_validation_lift_ticks,
+ baseline_validation_dt_lqr) = plant_episode(selected_policies[0], validation_profile, smooth_fan=True)
+(best_validation, best_validation_time, best_validation_lift_ticks,
+ best_validation_dt_lqr) = plant_episode(best_policy, validation_profile, smooth_fan=True)
 lc_pool.shutdown()
 ser_encoder.close()
 ser_fan.close()
@@ -938,6 +944,7 @@ np.savez_compressed(
     history_columns=['lift_gf', 'wing_rad', 'wing_rad_s', 'motor_rad', 'target_rad',
                      'pulses', 'fan_command_pct', 'estimated_fan_pct'],
     episodes=episodes, episode_times=episode_times, episode_lift_ticks=episode_lift_ticks,
+    plant_dt_lqr=plant_dt_lqr, validation_plant_dt_lqr=[baseline_validation_dt_lqr, best_validation_dt_lqr],
     gain_bounds=gain_bounds, initial_gains=initial_controls[:, pi_columns],
     use_affine_feedforward=use_affine_feedforward, control_names=control_names, control_columns=control_columns,
     parameter_names=parameter_names, selected_parameters=selected_parameters, best_parameters=best_parameters,
