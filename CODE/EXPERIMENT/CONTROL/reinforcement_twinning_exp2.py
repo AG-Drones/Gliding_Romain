@@ -94,7 +94,7 @@ gain_edge_widths    = np.array([1., 5.])
 
 theta, mu, sigma = 1, 0., 10  # Keep the measurement noise level of this test.
 measurement_std  = sigma / np.sqrt(2. * theta)
-use_twin_noise = False  # Simulated lift only. The bench already measures noisy lift.
+use_twin_noise = True  # Simulated lift only. The bench already measures noisy lift.
 N_MC = 5  # Number of noisy twin rollouts per policy.
 
 encoder_port, fan_port = '/dev/ttyUSB1', '/dev/ttyUSB0'
@@ -110,7 +110,8 @@ time = np.arange(0., duration, dt)
 reference = lift_reference(time, test_nb=1)
 fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
 fan[fan == 30] = 35
-validation_fan = np.rint(fan_disturbance(time, test_nb=3)).astype(int)
+validation_profile = fan_disturbance(time, test_nb=3)
+validation_fan = np.rint(validation_profile).astype(int)
 
 
 # %% Bench calibration and mechanical model
@@ -302,13 +303,13 @@ def read_pitch():
     return pitch
 
 
-def plant_episode(policy, fan_command):
+def plant_episode(policy, fan_command, *, smooth_fan=False):
     controller = LiftPI(*policy[pi_columns])
     gain = lqr_gain(float(policy_r(policy)))
     setDelayMotor_arduino(ser_encoder, 10000)
     gotoPitchAngle_arduino(ser_encoder, zero_pitch)
     setDelayMotor_arduino(ser_encoder, delay_motor)
-    duty = int(fan_command[0])
+    duty = int(np.rint(fan_command[0]))
     set_allfans(ser_fan, duty, sleepTime=0.)
     clock.sleep(settling_time)
 
@@ -324,25 +325,41 @@ def plant_episode(policy, fan_command):
     target = pitch
     estimated_fan = float(duty)
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policy)
-    estimate_step = dt / fan_tau
-    history = np.empty((len(fan_command), 8))
-    sample_times = np.empty(len(fan_command))
-    lift_ticks = np.empty(len(fan_command), dtype=int)
-    lift_tick = 0
+    # Keep the replay grid even when the Arduino takes longer than one tick.
+    history = np.empty((len(time), 8))
+    sample_times = np.full(len(time), np.nan)
+    lift_ticks = np.empty(len(time), dtype=int)
+    history[0] = [lift, *state, target, 0, duty, estimated_fan]
+    sample_times[0] = 0.
+    lift_ticks[0] = lift_tick = 0
+    previous_k = -1
+    last_pi = 0.
     pending_reads = []
     overruns = late_lift_reads = rejected_lift_reads = 0
     t0 = clock.perf_counter()
-    for k, command in enumerate(fan_command):
-        tick_start = clock.perf_counter()
+    deadline = t0 + duration
+    while (tick_start := clock.perf_counter()) < deadline:
         pitch = read_pitch()
-        pitch_time = clock.perf_counter() - t0
-        if k:
-            pitch_rate = (pitch - state[0]) / (pitch_time - sample_times[k - 1])
+        elapsed = clock.perf_counter() - t0
+        if elapsed >= duration:
+            break
+        k = time.searchsorted(elapsed, side='right') - 1
+        if k == previous_k:
+            # Encoder jitter can put two reads in the same slot.
+            clock.sleep(max(0., (k + 1) * dt - elapsed))
+            continue
+        if previous_k >= 0:
+            interval = elapsed - sample_times[previous_k]
+            pitch_rate = (pitch - state[0]) / interval
             state[1] += 0.3 * (pitch_rate - state[1])
+            estimated_fan += interval / fan_tau * (duty - estimated_fan)
         state[0] = pitch
-        sample_times[k] = pitch_time
+        sample_times[k] = elapsed
 
-        if k % pi_steps == 0:
+        # Interpolate the smooth profile before rounding. Keep duty steps exact.
+        command = (int(np.rint(np.interp(elapsed, time, fan_command))) if smooth_fan
+                   else int(fan_command[k]))
+        if k // pi_steps > previous_k // pi_steps:
             if pending_reads:
                 if all(read.done() for read in pending_reads):
                     new_lift = read_lift_gpt([read.result() for read in pending_reads], pitch)
@@ -355,18 +372,21 @@ def plant_episode(policy, fan_command):
                     pending_reads = []
                 else:
                     late_lift_reads += 1
-            if not pending_reads and k + pi_steps < len(fan_command):
+            if not pending_reads and (k // pi_steps + 1) * pi_steps < len(time):
                 # Start the next batch while the fast LQR loop keeps running.
                 pending_reads = [lc_pool.submit(read_one, cell) for cell in hx_list]
+            lift_ref = np.interp(elapsed, time, reference)
             nominal_pitch = 0.
             if feedforward:
                 nominal_pitch = nominal_pitch_command(
-                    reference[k], estimated_fan, inverse_coeffs, kappa, zeta)
-            target = controller.command(lift, reference[k], pi_dt, angle_limit, nominal_pitch)
+                    lift_ref, estimated_fan, inverse_coeffs, kappa, zeta)
+            pi_interval = pi_dt if previous_k < 0 else elapsed - last_pi
+            target = controller.command(lift, lift_ref, pi_interval, angle_limit, nominal_pitch)
+            last_pi = elapsed
         lift_ticks[k] = lift_tick
 
         pulse = 0
-        if k % lqr_steps == 0:
+        if k // lqr_steps > previous_k // lqr_steps:
             requested = pulse_command(state, target, gain, motor_step, angle_limit, max_pulses)
             pulse = int(np.sign(requested))
 
@@ -378,9 +398,9 @@ def plant_episode(policy, fan_command):
             # The hardware direction is opposite to the model pulse sign.
             moveOneStepWait_arduino(ser_encoder, -pulse)
             state[2] += motor_step * pulse
-        estimated_fan += estimate_step * (duty - estimated_fan)
+        previous_k = k
 
-        remaining = dt - (clock.perf_counter() - tick_start)
+        remaining = min(tick_start + dt, deadline) - clock.perf_counter()
         if remaining > 0.:
             clock.sleep(remaining)
         else:
@@ -397,7 +417,14 @@ def plant_episode(policy, fan_command):
         print(f'{late_lift_reads} PI updates reused the previous lift sample', flush=True)
     if rejected_lift_reads:
         print(f'{rejected_lift_reads} lift batches rejected by the filter', flush=True)
-    return history, sample_times, lift_ticks
+    # Hold the last reading across missed slots, including its original timestamp.
+    # A pulse changes the motor position once and must never be repeated in replay.
+    missed = np.isnan(sample_times)
+    source = np.maximum.accumulate(np.where(missed, 0, np.arange(len(time))))
+    history[missed] = history[source[missed]]
+    history[missed, 3] += motor_step * history[missed, 5]
+    history[missed, 5] = 0.
+    return history, sample_times[source], lift_ticks[source]
 
 
 def replay_angles(recorded_pulses, start_state):
@@ -417,11 +444,13 @@ def polar_matrix(alpha, duty):
 def replay_matrix(tau, fan_command, free_angles, lift_ticks):
     """Polar features using predicted airflow, never the plant's hidden fan state."""
     b = dt / tau
-    airflow = fan_command[0] + lfilter([0., b], [1., -(1. - b)], fan_command - fan_command[0])
+    # A missed slot can delay a step. Replay the duty actually sent in each trial.
+    initial_duty = fan_command[:, :1]
+    airflow = initial_duty + lfilter([0., b], [1., -(1. - b)], fan_command - initial_duty, axis=1)
     # Keep the initial reading and each new lift sample once, even if its value repeats.
-    fresh = lift_ticks == np.arange(len(fan_command))
+    fresh = lift_ticks == np.arange(fan_command.shape[1])
     alpha = np.asarray(free_angles)[fresh]
-    duty = airflow[lift_ticks[fresh]]
+    duty = airflow[fresh]
     return polar_matrix(alpha, duty), fresh
 
 
@@ -490,33 +519,37 @@ def fit_polar_ridge(matrix, measured_lift, fresh=None, return_scale=None):
     return np.r_[scaled_coefficients[0] - offset @ slopes, slopes]
 
 
-def fit_polar(tau, free_angles, lift_ticks, measured_lift, return_scale):
-    matrix, fresh = replay_matrix(tau, fan, free_angles, lift_ticks)
+def fit_polar(tau, free_angles, lift_ticks, records, return_scale):
+    measured_lift = records[..., 0]
+    matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks)
     coefficients = fit_polar_ridge(matrix, measured_lift, fresh, return_scale)
     prediction = matrix @ coefficients
     lift_mse, return_mse = assimilation_terms(prediction, measured_lift, return_scale, fresh)
     return coefficients, lift_mse + assimilation_return_weight * return_mse
 
 
-def replay_losses(tau, coefficients, free_angles, lift_ticks, measured_lift, return_scale):
-    matrix, fresh = replay_matrix(tau, fan, free_angles, lift_ticks)
-    return assimilation_terms(matrix @ coefficients, measured_lift, return_scale, fresh)
+def replay_losses(tau, coefficients, free_angles, lift_ticks, records, return_scale):
+    matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks)
+    return assimilation_terms(matrix @ coefficients, records[..., 0], return_scale, fresh)
 
 
-def lift_mse(history, lift_ticks=None):
+def lift_mse(history, lift_ticks=None, sample_times=None):
     if lift_ticks is None:
         # The twin generates one new reading at each PI update.
         error = history[..., ::pi_steps, 0] - reference[::pi_steps]
         return np.mean(error**2, axis=-1)
     # On the bench, count the initial reading and each accepted batch once.
     fresh = np.asarray(lift_ticks) == np.arange(len(reference))
-    return np.mean((history[..., 0] - reference)**2, axis=-1, where=fresh)
+    lift_ref = reference if sample_times is None else np.interp(sample_times, time, reference)
+    return np.mean((history[..., 0] - lift_ref)**2, axis=-1, where=fresh)
 
 
-def score(history, lift_ticks=None):
-    angle_changes = np.diff(np.rad2deg(history[..., ::pi_steps, 4]), axis=-1)
+def score(history, lift_ticks=None, sample_times=None):
+    # The bench may apply a PI target a few milliseconds into its period.
+    offset = 0 if lift_ticks is None else pi_steps - 1
+    angle_changes = np.diff(np.rad2deg(history[..., offset::pi_steps, 4]), axis=-1)
     pulse_changes = np.diff(history[..., ::lqr_steps, 5], axis=-1)
-    return (lift_mse(history, lift_ticks)
+    return (lift_mse(history, lift_ticks, sample_times)
             + np.mean(alpha_cost * angle_changes**2, axis=-1)
             + np.mean(pulse_switch_weight * pulse_changes**2, axis=-1))
 
@@ -754,8 +787,8 @@ for trial in range(n_trials):
     episodes.append(record)
     if not gp_only and update_trials:
         free_angle_records.append(replay_angles(record[:, 5], record[0, 1:4]))
-    measured_scores.append(score(record, lift_ticks))
-    tracking_rmse[trial] = np.sqrt(lift_mse(record, lift_ticks))
+    measured_scores.append(score(record, lift_ticks, sample_times))
+    tracking_rmse[trial] = np.sqrt(lift_mse(record, lift_ticks, sample_times))
     objective_scores.append(measured_scores[-1] + gain_penalty(policy))
     twin_scores.append(virtual_score)
     kp, ki = policy[pi_columns]
@@ -767,27 +800,25 @@ for trial in range(n_trials):
 
     twin_updated = False
     if not gp_only and trial + 1 in update_trials:
-        training, validation = episodes[::2], episodes[1::2]
+        training, validation = np.stack(episodes[::2]), np.stack(episodes[1::2])
         training_angles, validation_angles = free_angle_records[::2], free_angle_records[1::2]
         training_ticks = np.stack(episode_lift_ticks[::2])
         validation_ticks = np.stack(episode_lift_ticks[1::2])
-        training_lift = np.stack([record[:, 0] for record in training])
-        validation_lift = np.stack([record[:, 0] for record in validation])
         if assimilation_return_weight and not updates:
             # Use the first assimilation buffer's RMS episode cost as a fixed return scale.
             assimilation_return_scale = max(float(np.sqrt(np.mean(np.square(measured_scores)))), 1e-6)
         # Fit the polar at each trial value of tau.
         fit = minimize_scalar(
-            lambda tau: fit_polar(tau, training_angles, training_ticks, training_lift,
+            lambda tau: fit_polar(tau, training_angles, training_ticks, training,
                                   assimilation_return_scale)[1],
             bounds=tau_bounds, method='bounded')
-        fitted_coeffs, _ = fit_polar(fit.x, training_angles, training_ticks, training_lift,
+        fitted_coeffs, _ = fit_polar(fit.x, training_angles, training_ticks, training,
                                      assimilation_return_scale)
         old_mse, old_return = replay_losses(
-            twin_tau, twin_coeffs, validation_angles, validation_ticks, validation_lift,
+            twin_tau, twin_coeffs, validation_angles, validation_ticks, validation,
             assimilation_return_scale)
         new_mse, new_return = replay_losses(
-            fit.x, fitted_coeffs, validation_angles, validation_ticks, validation_lift,
+            fit.x, fitted_coeffs, validation_angles, validation_ticks, validation,
             assimilation_return_scale)
         old_loss = old_mse + assimilation_return_weight * old_return
         new_loss = new_mse + assimilation_return_weight * new_return
@@ -862,8 +893,9 @@ else:
 
 print(f'Validating the baseline and {best_section}-selected policy', flush=True)
 baseline_validation, baseline_validation_time, baseline_validation_lift_ticks = plant_episode(
-    selected_policies[0], validation_fan)
-best_validation, best_validation_time, best_validation_lift_ticks = plant_episode(best_policy, validation_fan)
+    selected_policies[0], validation_profile, smooth_fan=True)
+best_validation, best_validation_time, best_validation_lift_ticks = plant_episode(
+    best_policy, validation_profile, smooth_fan=True)
 lc_pool.shutdown()
 ser_encoder.close()
 ser_fan.close()
@@ -891,8 +923,9 @@ print(f'Training objective {objective_scores[0]:.3f} -> {objective_scores[best_t
 print(f'Training cost {measured_scores[0]:.3f} -> {measured_scores[best_trial]:.3f}')
 validation_records = np.stack([baseline_validation, best_validation])
 validation_lift_ticks = np.stack([baseline_validation_lift_ticks, best_validation_lift_ticks])
-validation_costs = score(validation_records, validation_lift_ticks)
-validation_rmse = np.sqrt(lift_mse(validation_records, validation_lift_ticks))
+validation_times = np.stack([baseline_validation_time, best_validation_time])
+validation_costs = score(validation_records, validation_lift_ticks, validation_times)
+validation_rmse = np.sqrt(lift_mse(validation_records, validation_lift_ticks, validation_times))
 print(f'Validation cost {validation_costs[0]:.3f} -> {validation_costs[1]:.3f}')
 print(f'Tracking RMSE: training {tracking_rmse[0]:.3f} -> {tracking_rmse[best_trial]:.3f} gf; '
       f'validation {validation_rmse[0]:.3f} -> {validation_rmse[1]:.3f} gf')
