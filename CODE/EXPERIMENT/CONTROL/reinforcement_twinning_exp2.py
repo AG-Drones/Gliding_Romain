@@ -46,7 +46,7 @@ best_section = 'posterior'  # 'greedy' selects the lowest measured objective.
 dt, duration = 0.005, 15.
 pi_dt, lqr_dt = 0.1, 0.005
 pi_steps, lqr_steps = round(pi_dt / dt), round(lqr_dt / dt)
-n_initial, n_trials = 6, 50
+n_initial, n_trials = 6, 30
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
 gain_bounds      = np.array([[0., 3.], [0., 70.]])
@@ -54,7 +54,7 @@ use_affine_feedforward = True  # True tunes kappa, zeta, Kp, Ki using the fixed 
 kappa_bounds = (0., 2.)
 zeta_bounds_deg = (-5., 5.)
 baseline_kappa, baseline_zeta_deg = 1., 0.  # Unmodified inverse
-optimize_r = True        # True adds R to either control law.
+optimize_r = False        # True adds R to either control law.
 lqr_pulse_weight = 0.5
 r_bounds         = (0.0001, 0.1)
 
