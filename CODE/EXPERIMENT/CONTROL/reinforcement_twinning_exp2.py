@@ -104,7 +104,7 @@ motor_step = np.deg2rad(360. / motor_resolution)
 angle_limit = np.deg2rad(15.)
 hard_pitch_limit = np.deg2rad(17.)
 max_pulses = 1
-settling_time = 2.
+settling_time = 4.
 
 time = np.arange(0., duration, dt)
 reference = lift_reference(time, test_nb=1)
