@@ -55,7 +55,7 @@ kappa_bounds = (0., 2.)
 zeta_bounds_deg = (-5., 5.)
 baseline_kappa, baseline_zeta_deg = 1., 0.  # Unmodified inverse
 optimize_r = False        # True adds R to either control law.
-lqr_pulse_weight = 0.5
+lqr_pulse_weight = 0.01
 r_bounds         = (0.0001, 0.1)
 
 use_ard              = False
@@ -76,6 +76,7 @@ use_calibration_coeffs     = False  # True fits the initial lift polar to the ca
 default_coeffs             = np.array([0., 100., 0.3, 5.])
 twin_tau                   = initial_tau
 tau_bounds, accept_margin  = (0.3, 5.), 1e-3
+fit_tau_after_steps_only   = True  # Score tau only during the first 1.5 s after each fan step.
 update_trials = tuple(range(6, n_trials-6, 6))  # Use () for a fixed-twin comparison.
 feedforward        = True
 update_feedforward = True  # Deploy accepted twin updates in subsequent policies
@@ -523,11 +524,16 @@ def fit_polar_ridge(matrix, measured_lift, fresh=None, return_scale=None):
     return np.r_[scaled_coefficients[0] - offset @ slopes, slopes]
 
 
-def fit_polar(tau, free_angles, lift_ticks, records, return_scale):
+def fit_polar(tau, free_angles, lift_ticks, records, return_scale, tau_fresh=None):
     measured_lift = records[..., 0]
     matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks)
     coefficients = fit_polar_ridge(matrix, measured_lift, fresh, return_scale)
     prediction = matrix @ coefficients
+    if tau_fresh is not None:
+        # Restrict only the tau objective. Ridge above uses every fresh measurement.
+        prediction = prediction[tau_fresh[fresh]]
+        keep = tau_fresh.any(axis=1)
+        measured_lift, fresh = measured_lift[keep], tau_fresh[keep]
     lift_mse, return_mse = assimilation_terms(prediction, measured_lift, return_scale, fresh)
     return coefficients, lift_mse + assimilation_return_weight * return_mse
 
@@ -813,18 +819,27 @@ for trial in range(n_trials):
         if assimilation_return_weight and not updates:
             # Use the first assimilation buffer's RMS episode cost as a fixed return scale.
             assimilation_return_scale = max(float(np.sqrt(np.mean(np.square(measured_scores)))), 1e-6)
-        # Fit the polar at each trial value of tau.
-        fit = minimize_scalar(
-            lambda tau: fit_polar(tau, training_angles, training_ticks, training,
-                                  assimilation_return_scale)[1],
-            bounds=tau_bounds, method='bounded')
-        fitted_coeffs, _ = fit_polar(fit.x, training_angles, training_ticks, training,
+        tau_fresh = None
+        if fit_tau_after_steps_only:
+            times = np.stack(episode_times[::2])
+            duty = training[..., 6]
+            steps = np.diff(duty, axis=1, prepend=duty[:, :1]) != 0
+            last_step = np.maximum.accumulate(np.where(steps, times, -np.inf), axis=1)
+            tau_fresh = (training_ticks == np.arange(len(time))) & (times < last_step + 1.5)
+
+        fitted_tau = twin_tau  # Keep tau if no fresh reading follows a step.
+        if tau_fresh is None or tau_fresh.any():
+            fitted_tau = minimize_scalar(
+                lambda tau: fit_polar(tau, training_angles, training_ticks, training,
+                                      assimilation_return_scale, tau_fresh)[1],
+                bounds=tau_bounds, method='bounded').x
+        fitted_coeffs, _ = fit_polar(fitted_tau, training_angles, training_ticks, training,
                                      assimilation_return_scale)
         old_mse, old_return = replay_losses(
             twin_tau, twin_coeffs, validation_angles, validation_ticks, validation,
             assimilation_return_scale)
         new_mse, new_return = replay_losses(
-            fit.x, fitted_coeffs, validation_angles, validation_ticks, validation,
+            fitted_tau, fitted_coeffs, validation_angles, validation_ticks, validation,
             assimilation_return_scale)
         old_loss = old_mse + assimilation_return_weight * old_return
         new_loss = new_mse + assimilation_return_weight * new_return
@@ -832,7 +847,7 @@ for trial in range(n_trials):
         # A positive lift slope keeps the analytical polar inversion well defined.
         positive_slope = np.all(fitted_coeffs[1] + fitted_coeffs[3] * duties[[0, -1]] > 0.)
         if new_loss < old_loss - accept_margin and positive_slope:
-            twin_tau = float(fit.x)
+            twin_tau = float(fitted_tau)
             twin_coeffs = fitted_coeffs.copy()
             if update_feedforward:
                 controller_tau, controller_coeffs = twin_tau, twin_coeffs
@@ -850,7 +865,7 @@ for trial in range(n_trials):
         tau_history.append(twin_tau)
         coefficient_history.append(twin_coeffs.copy())
         coefficient_fits.append(fitted_coeffs.copy())
-        updates.append([trial + 1, previous_tau, fit.x, twin_tau,
+        updates.append([trial + 1, previous_tau, fitted_tau, twin_tau,
                         np.sqrt(old_mse), np.sqrt(new_mse)])
         assimilation_validation_losses.append([old_loss, new_loss])
         assimilation_accepted.append(twin_updated)
