@@ -44,8 +44,15 @@ basis_type = 'lc_reduced'
 
 best_section = 'posterior'  # 'greedy' selects the lowest measured objective.
 dt, duration = 0.005, 15.
-pi_dt, lqr_dt = 0.1, 0.01
-pi_steps, lqr_steps = round(pi_dt / dt), round(lqr_dt / dt)
+base_pi_dt, lqr_dt = 0.1, 0.01
+use_pi_average = True  # Faster PI with a rolling mean instead of the exponential filter.
+pi_fac = 3  # PI rate multiplier and number of fresh lift readings in the mean.
+pi_multiplier = pi_fac if use_pi_average else 1
+assert isinstance(pi_multiplier, int) and 1 <= pi_multiplier <= round(base_pi_dt / dt)
+pi_dt = base_pi_dt / pi_multiplier
+lqr_steps = round(lqr_dt / dt)
+use_lift_filter = True  # Exponential PI filter when use_pi_average is False.
+lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential average.
 n_initial, n_trials = 6, 30
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
@@ -99,7 +106,9 @@ use_twin_noise = True  # Simulated lift only. The bench already measures noisy l
 N_MC = 5  # Number of noisy twin rollouts per policy.
 
 encoder_port, fan_port = '/dev/ttyUSB1', '/dev/ttyUSB0'
-times_per_sample, nmean_angle = 5, 10 # number of samples read per lc, number of samples read for the encoder
+# Keep the raw sample rate per load cell close to the original 5 per 100 ms.
+times_per_sample = max(1, round(5 / pi_multiplier))
+nmean_angle = 10
 motor_resolution, delay_motor = 1600, 1000
 motor_step = np.deg2rad(360. / motor_resolution)
 angle_limit = np.deg2rad(15.)
@@ -108,6 +117,11 @@ max_pulses = 1
 settling_time = 4.
 
 time = np.arange(0., duration, dt)
+# Schedule from the episode start so a 33.3 ms period never drifts on the 5 ms grid.
+pi_slots = np.arange(len(time)) * pi_multiplier // round(base_pi_dt / dt)
+pi_ticks = np.flatnonzero(np.diff(pi_slots, prepend=-1))
+pi_end_ticks = np.r_[pi_ticks[1:] - 1, len(time) - 1]
+pi_intervals = np.r_[pi_dt, np.diff(pi_ticks) * dt]
 reference = lift_reference(time, test_nb=1)
 fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
 fan[fan == 30] = 35
@@ -184,6 +198,15 @@ def nominal_pitch_command(lift_ref, estimated_fan, coefficients, kappa, zeta):
     return np.clip(kappa * inverse_pitch + zeta, -angle_limit, angle_limit)
 
 
+def filter_lift_for_pi(lift, previous, recent_lifts):
+    if use_pi_average:
+        recent_lifts.append(lift)
+        return np.mean(recent_lifts, axis=0)
+    if not use_lift_filter or previous is None:
+        return lift
+    return previous + lift_filter_alpha * (lift - previous)
+
+
 def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0):
     policies = np.atleast_2d(policies)
     count = len(policies)
@@ -194,6 +217,8 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policies)
     estimate_step = dt / fan_tau
     controllers = [LiftPI(*gains) for gains in policies[:, pi_columns]]
+    pi_lift = None
+    recent_lifts = deque(maxlen=pi_multiplier)
     targets = state[:, 0].copy()
     history = np.zeros((count, len(fan_command), 8))
     if use_twin_noise:
@@ -201,17 +226,19 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
     zero = np.zeros(count)
     gains = np.array([lqr_gain(weight) for weight in policy_r(policies)])
     for k, command in enumerate(fan_command):
-        if k % pi_steps == 0:
+        if k == 0 or pi_slots[k] != pi_slots[k - 1]:
             # Like the rig, hold the last lift sample between PI updates.
             lift = twin_lift(state[:, 0], actual_fan, coefficients)
             if use_twin_noise:
                 lift += noise[k]  # One shared sample, held until the next PI update.
+            pi_lift = filter_lift_for_pi(lift, pi_lift, recent_lifts)
+            pi_interval = pi_intervals[pi_slots[k]]
             nominal_pitch = zero
             if feedforward:
                 nominal_pitch = nominal_pitch_command(
                     reference[k], estimated_fan, inverse_coeffs, kappa, zeta)
-            targets = np.array([controller.command(lift[j], reference[k],
-                pi_dt, angle_limit, nominal_pitch[j]) for j, controller in enumerate(controllers)])
+            targets = np.array([controller.command(pi_lift[j], reference[k],
+                pi_interval, angle_limit, nominal_pitch[j]) for j, controller in enumerate(controllers)])
 
         pulses = zero
         if k % lqr_steps == 0:
@@ -323,14 +350,16 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
     else:
         stop_fan(ser_fan)
         raise RuntimeError('No valid initial lift after three batches')
+    pi_lift = lift
+    recent_lifts = deque([lift], maxlen=pi_multiplier)
     target = pitch
     estimated_fan = float(duty)
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policy)
     # Keep the replay grid even when the Arduino takes longer than one tick.
-    history = np.empty((len(time), 8))
+    history = np.empty((len(time), 9))
     sample_times = np.full(len(time), np.nan)
     lift_ticks = np.empty(len(time), dtype=int)
-    history[0] = [lift, *state, target, 0, duty, estimated_fan]
+    history[0] = [lift, *state, target, 0, duty, estimated_fan, pi_lift]
     sample_times[0] = 0.
     lift_ticks[0] = lift_tick = 0
     previous_k = -1
@@ -361,12 +390,13 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
         # Interpolate the smooth profile before rounding. Keep duty steps exact.
         command = (int(np.rint(np.interp(elapsed, time, fan_command))) if smooth_fan
                    else int(fan_command[k]))
-        if k // pi_steps > previous_k // pi_steps:
+        if previous_k < 0 or pi_slots[k] != pi_slots[previous_k]:
             if pending_reads:
                 if all(read.done() for read in pending_reads):
                     new_lift = read_lift_gpt([read.result() for read in pending_reads], pitch)
                     if new_lift is not None:
                         lift = new_lift
+                        pi_lift = filter_lift_for_pi(lift, pi_lift, recent_lifts)
                         lift_tick = k
                     else:
                         # Keep the previous reading and its tick so assimilation skips this batch.
@@ -374,7 +404,7 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
                     pending_reads = []
                 else:
                     late_lift_reads += 1
-            if not pending_reads and (k // pi_steps + 1) * pi_steps < len(time):
+            if not pending_reads and pi_slots[k] < pi_slots[-1]:
                 # Start the next batch while the fast LQR loop keeps running.
                 pending_reads = [lc_pool.submit(read_one, cell) for cell in hx_list]
             lift_ref = np.interp(elapsed, time, reference)
@@ -383,7 +413,7 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
                 nominal_pitch = nominal_pitch_command(
                     lift_ref, estimated_fan, inverse_coeffs, kappa, zeta)
             pi_interval = pi_dt if previous_k < 0 else elapsed - last_pi
-            target = controller.command(lift, lift_ref, pi_interval, angle_limit, nominal_pitch)
+            target = controller.command(pi_lift, lift_ref, pi_interval, angle_limit, nominal_pitch)
             last_pi = elapsed
         lift_ticks[k] = lift_tick
 
@@ -397,7 +427,7 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
         if command != duty:
             duty = int(command)
             set_allfans(ser_fan, duty, sleepTime=0.)
-        history[k] = [lift, *state, target, pulse, duty, estimated_fan]
+        history[k] = [lift, *state, target, pulse, duty, estimated_fan, pi_lift]
         if pulse:
             # The hardware direction is opposite to the model pulse sign.
             moveOneStepWait_arduino(ser_encoder, -pulse)
@@ -546,7 +576,7 @@ def replay_losses(tau, coefficients, free_angles, lift_ticks, records, return_sc
 def lift_mse(history, lift_ticks=None, sample_times=None):
     if lift_ticks is None:
         # The twin generates one new reading at each PI update.
-        error = history[..., ::pi_steps, 0] - reference[::pi_steps]
+        error = history[..., pi_ticks, 0] - reference[pi_ticks]
         return np.mean(error**2, axis=-1)
     # On the bench, count the initial reading and each accepted batch once.
     fresh = np.asarray(lift_ticks) == np.arange(len(reference))
@@ -556,8 +586,8 @@ def lift_mse(history, lift_ticks=None, sample_times=None):
 
 def score(history, lift_ticks=None, sample_times=None):
     # The bench may apply a PI target a few milliseconds into its period.
-    offset = 0 if lift_ticks is None else pi_steps - 1
-    angle_changes = np.diff(np.rad2deg(history[..., offset::pi_steps, 4]), axis=-1)
+    target_ticks = pi_ticks if lift_ticks is None else pi_end_ticks
+    angle_changes = np.diff(np.rad2deg(history[..., target_ticks, 4]), axis=-1)
     pulse_changes = np.diff(history[..., ::lqr_steps, 5], axis=-1)
     return (lift_mse(history, lift_ticks, sample_times)
             + np.mean(alpha_cost * angle_changes**2, axis=-1)
@@ -957,7 +987,10 @@ result_path = output_dir / f'reinforcement_twinning_exp2_{clock.strftime("%Y%m%d
 np.savez_compressed(
     result_path, time=time, reference=reference, fan_command=fan, validation_fan=validation_fan,
     history_columns=['lift_gf', 'wing_rad', 'wing_rad_s', 'motor_rad', 'target_rad',
-                     'pulses', 'fan_command_pct', 'estimated_fan_pct'],
+                     'pulses', 'fan_command_pct', 'estimated_fan_pct', 'filtered_lift_gf'],
+    use_lift_filter=use_pi_average or use_lift_filter, lift_filter_alpha=lift_filter_alpha,
+    use_pi_average=use_pi_average, pi_fac=pi_fac, base_pi_dt=base_pi_dt,
+    pi_ticks=pi_ticks, times_per_sample=times_per_sample,
     episodes=episodes, episode_times=episode_times, episode_lift_ticks=episode_lift_ticks,
     plant_dt_lqr=plant_dt_lqr, validation_plant_dt_lqr=[baseline_validation_dt_lqr, best_validation_dt_lqr],
     gain_bounds=gain_bounds, initial_gains=initial_controls[:, pi_columns],
