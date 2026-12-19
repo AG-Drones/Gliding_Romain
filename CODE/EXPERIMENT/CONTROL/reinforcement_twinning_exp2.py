@@ -53,7 +53,7 @@ pi_dt = base_pi_dt / pi_multiplier
 lqr_steps = round(lqr_dt / dt)
 use_lift_filter = True  # Exponential PI filter when use_pi_average is False.
 lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential average.
-n_initial, n_trials = 6, 30
+n_initial, n_trials = 6, 20
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
 gain_bounds      = np.array([[0., 3.], [0., 70.]])
@@ -107,7 +107,7 @@ N_MC = 5  # Number of noisy twin rollouts per policy.
 
 encoder_port, fan_port = '/dev/ttyUSB1', '/dev/ttyUSB0'
 # Keep the raw sample rate per load cell close to the original 5 per 100 ms.
-times_per_sample = max(1, round(5 / pi_multiplier))
+times_per_sample = 3 #max(1, round(5 / pi_multiplier))
 nmean_angle = 10
 motor_resolution, delay_motor = 1600, 1000
 motor_step = np.deg2rad(360. / motor_resolution)
