@@ -95,6 +95,7 @@ polar_ridge_alpha          = 1.
 polar_scaling              = 'minmax'
 coefficient_scales         = np.array([40., 300., 2., 10.])
 
+use_filtered_lift_cost = True  # True scores the PI filtered lift on both plant and twin. RMSE stays raw.
 alpha_cost          = 2.
 pulse_switch_weight = 1.
 gain_edge_weight    = 0.
@@ -220,7 +221,7 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
     pi_lift = None
     recent_lifts = deque(maxlen=pi_multiplier)
     targets = state[:, 0].copy()
-    history = np.zeros((count, len(fan_command), 8))
+    history = np.zeros((count, len(fan_command), 9))
     if use_twin_noise:
         noise = np.random.default_rng(noise_seed).normal(mu, measurement_std, len(fan_command))
     zero = np.zeros(count)
@@ -248,7 +249,7 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
             pulses = np.clip(np.clip(np.rint(raw), lo, hi), -max_pulses, max_pulses)
             pulses = np.where((np.abs(state[:, 0]) >= angle_limit) & (pulses * state[:, 0] > 0.), 0., pulses)
         history[:, k] = np.column_stack([lift, state, targets, pulses,
-                                        np.full(count, actual_fan), estimated_fan])
+                                        np.full(count, actual_fan), estimated_fan, pi_lift])
         state = state @ A.T + pulses[:, None] * B.ravel()
         actual_fan += fan_step * (command - actual_fan)
         estimated_fan += estimate_step * (command - estimated_fan)
@@ -573,15 +574,15 @@ def replay_losses(tau, coefficients, free_angles, lift_ticks, records, return_sc
     return assimilation_terms(matrix @ coefficients, records[..., 0], return_scale, fresh)
 
 
-def lift_mse(history, lift_ticks=None, sample_times=None):
+def lift_mse(history, lift_ticks=None, sample_times=None, *, lift_col=0):
     if lift_ticks is None:
         # The twin generates one new reading at each PI update.
-        error = history[..., pi_ticks, 0] - reference[pi_ticks]
+        error = history[..., pi_ticks, lift_col] - reference[pi_ticks]
         return np.mean(error**2, axis=-1)
     # On the bench, count the initial reading and each accepted batch once.
     fresh = np.asarray(lift_ticks) == np.arange(len(reference))
     lift_ref = reference if sample_times is None else np.interp(sample_times, time, reference)
-    return np.mean((history[..., 0] - lift_ref)**2, axis=-1, where=fresh)
+    return np.mean((history[..., lift_col] - lift_ref)**2, axis=-1, where=fresh)
 
 
 def score(history, lift_ticks=None, sample_times=None):
@@ -589,7 +590,8 @@ def score(history, lift_ticks=None, sample_times=None):
     target_ticks = pi_ticks if lift_ticks is None else pi_end_ticks
     angle_changes = np.diff(np.rad2deg(history[..., target_ticks, 4]), axis=-1)
     pulse_changes = np.diff(history[..., ::lqr_steps, 5], axis=-1)
-    return (lift_mse(history, lift_ticks, sample_times)
+    lift_col = 8 if use_filtered_lift_cost else 0
+    return (lift_mse(history, lift_ticks, sample_times, lift_col=lift_col)
             + np.mean(alpha_cost * angle_changes**2, axis=-1)
             + np.mean(pulse_switch_weight * pulse_changes**2, axis=-1))
 
@@ -1000,7 +1002,8 @@ np.savez_compressed(
     selected_gains=selected, best_gains=best_gains, best_r=best_r,
     policy_offset=policy_offset, policy_scale=policy_scale,
     gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
-    fresh_lift_cost=True, tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
+    fresh_lift_cost=True, use_filtered_lift_cost=use_filtered_lift_cost,
+    tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
     best_trial=best_trial, best_section=best_section, measured_scores=measured_scores,
     posterior_objectives=posterior_objectives,
     objective_scores=objective_scores, twin_scores=twin_scores,
