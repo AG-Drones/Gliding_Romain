@@ -16,10 +16,10 @@ def lift_reference(time,test_nb=0):
         t_step_0 = 4.0  # end of the first step
         t_step_1 = 5.5 # end of the second step
         
-        L_step_0 = 20.0 # amplitude of the first step
-        L_step_1 = 40.0 # amplitude of the second step
+        L_step_0 = 5.0 # amplitude of the first step
+        L_step_1 = 25.0 # amplitude of the second step
         
-        L_sin_off = 40.0 # offset of the sinus
+        L_sin_off = 25.0 # offset of the sinus
         L_sin_amp = 20.0 # amplitude of the sinus
         t_off_sin = t_step_1
         reference = L_ref_np(time,t_step_0,t_step_1,L_step_0,L_step_1,L_sin_off,L_sin_amp,f_ref,t_off_sin)
