@@ -103,7 +103,7 @@ pulse_switch_weight = 1.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
 
-theta, mu, sigma = 1, 0., 10  # Keep the measurement noise level of this test.
+theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of this test.
 measurement_std  = sigma / np.sqrt(2. * theta)
 use_twin_noise = True  # Simulated lift only. The bench already measures noisy lift.
 N_MC = 5  # Number of noisy twin rollouts per policy.
