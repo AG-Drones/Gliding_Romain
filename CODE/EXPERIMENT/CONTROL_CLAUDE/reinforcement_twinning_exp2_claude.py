@@ -104,6 +104,7 @@ use_binned_cost = True  # Score the lift error averaged in cost_bin windows inst
 cost_bin        = 0.5   # s. Low-pass on the error: hides sensor noise, but the cost no longer resolves responses faster than this.
 pulse_weight    = 0.05  # gf^2 per motor pulse per episode. Prices the lift ripple that actuation adds to the reading (about 0.26 in the raw cost).
 confirm_top, confirm_repeats = 4, 3  # Extra bench episodes on the best posterior candidates before validation. 0 disables.
+confirm_shuffle = True  # Repeats run in rounds (one episode per candidate per round). True: random order inside each round, never the same position twice in a row. False: fixed posterior-rank order.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
 
@@ -111,6 +112,11 @@ theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of t
 measurement_std  = sigma / np.sqrt(2. * theta)
 use_twin_noise = True  # Simulated lift only. The bench already measures noisy lift.
 N_MC = 5  # Number of noisy twin rollouts per policy.
+use_twin_read_gaps = True  # The twin gets a fresh lift reading only on some PI slots, like the rig (about 64 % of them). False: a fresh reading at every slot.
+# P(gap = 1, 2, ... PI slots between two fresh readings). Measured on data/1.npz (20 episodes, pi_fac 3, times_per_sample 3).
+# A load-cell batch that is still running at the next slot delays the reading by a slot. Re-measure if pi_fac or times_per_sample change.
+twin_read_gap_pmf = np.array([0.4517, 0.5457, 0.0019, 0.0005, 0.0002])
+twin_read_gap_pmf = twin_read_gap_pmf / twin_read_gap_pmf.sum()
 
 encoder_port, fan_port = '/dev/ttyUSB1', '/dev/ttyUSB0'
 # Keep the raw sample rate per load cell close to the original 5 per 100 ms.
@@ -214,6 +220,22 @@ def filter_lift_for_pi(lift, previous, recent_lifts):
     return previous + lift_filter_alpha * (lift - previous)
 
 
+def twin_fresh_slots(rng, n_slots):
+    """Boolean mask of the PI slots that bring a fresh lift reading, or None when every slot does.
+
+    On the rig a load-cell batch that is still running at the next slot delays the reading, so the gaps between
+    fresh readings are 1 or 2 slots (mean 1.55). The first slot always reads. Slots without a fresh reading keep
+    the previous reading and leave the PI filter untouched, and they are left out of the tracking cost.
+    """
+    if not use_twin_read_gaps:
+        return None
+    gaps = rng.choice(len(twin_read_gap_pmf), size=n_slots, p=twin_read_gap_pmf) + 1
+    slots = np.r_[0, np.cumsum(gaps)]
+    fresh = np.zeros(n_slots, dtype=bool)
+    fresh[slots[slots < n_slots]] = True
+    return fresh
+
+
 def delayed_fan_command(commands):
     """Delay each model input on the dt grid, holding its initial duty before t=0."""
     if not use_fan_delay:
@@ -222,7 +244,7 @@ def delayed_fan_command(commands):
     return np.take(commands, np.maximum(ticks, 0), axis=-1)
 
 
-def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0):
+def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0, return_fresh=False):
     policies = np.atleast_2d(policies)
     count = len(policies)
     state = np.tile(initial_state, (count, 1))
@@ -236,17 +258,20 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
     recent_lifts = deque(maxlen=pi_multiplier)
     targets = state[:, 0].copy()
     history = np.zeros((count, len(fan_command), 9))
+    rng = np.random.default_rng(noise_seed)
     if use_twin_noise:
-        noise = np.random.default_rng(noise_seed).normal(mu, measurement_std, len(fan_command))
+        noise = rng.normal(mu, measurement_std, len(fan_command))
+    fresh_slot = twin_fresh_slots(rng, len(pi_ticks))  # Drawn after the noise, which therefore does not change.
     zero = np.zeros(count)
     gains = np.array([lqr_gain(weight) for weight in policy_r(policies)])
     for k, command in enumerate(delayed_fan_command(fan_command)):
         if k == 0 or pi_slots[k] != pi_slots[k - 1]:
-            # Like the rig, hold the last lift sample between PI updates.
-            lift = twin_lift(state[:, 0], actual_fan, coefficients)
-            if use_twin_noise:
-                lift += noise[k]  # One shared sample, held until the next PI update.
-            pi_lift = filter_lift_for_pi(lift, pi_lift, recent_lifts)
+            # Like the rig, hold the last lift sample between PI updates and skip slots without a fresh reading.
+            if fresh_slot is None or fresh_slot[pi_slots[k]]:
+                lift = twin_lift(state[:, 0], actual_fan, coefficients)
+                if use_twin_noise:
+                    lift += noise[k]  # One shared sample, held until the next fresh reading.
+                pi_lift = filter_lift_for_pi(lift, pi_lift, recent_lifts)
             pi_interval = pi_intervals[pi_slots[k]]
             nominal_pitch = zero
             if feedforward:
@@ -267,7 +292,7 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
         state = state @ A.T + pulses[:, None] * B.ravel()
         actual_fan += fan_step * (command - actual_fan)
         estimated_fan += estimate_step * (command - estimated_fan)
-    return history
+    return (history, fresh_slot) if return_fresh else history
 
 
 # %% Real plant
@@ -602,28 +627,39 @@ def replay_losses(tau, coefficients, free_angles, lift_ticks, records, return_sc
     return assimilation_terms(matrix @ coefficients, records[..., 0], return_scale, fresh)
 
 
-def lift_mse(history, lift_ticks=None, sample_times=None, *, lift_col=0):
+def lift_mse(history, lift_ticks=None, sample_times=None, *, lift_col=0, twin_fresh=None):
     if lift_ticks is None:
-        # The twin generates one new reading at each PI update.
+        # The twin generates a new reading at the PI updates flagged in twin_fresh (all of them when None).
         error = history[..., pi_ticks, lift_col] - reference[pi_ticks]
-        return np.mean(error**2, axis=-1)
+        if twin_fresh is None:
+            return np.mean(error**2, axis=-1)
+        return np.mean(error**2, axis=-1, where=twin_fresh)
     # On the bench, count the initial reading and each accepted batch once.
     fresh = np.asarray(lift_ticks) == np.arange(len(reference))
     lift_ref = reference if sample_times is None else np.interp(sample_times, time, reference)
     return np.mean((history[..., lift_col] - lift_ref)**2, axis=-1, where=fresh)
 
 
-def tracking_mse(history, lift_ticks=None, sample_times=None):
+def tracking_mse(history, lift_ticks=None, sample_times=None, twin_fresh=None):
     """Mean squared lift error. With use_binned_cost the error is averaged in cost_bin windows first."""
     if not use_binned_cost:
-        return lift_mse(history, lift_ticks, sample_times, lift_col=8 if use_filtered_lift_cost else 0)
+        return lift_mse(history, lift_ticks, sample_times, lift_col=8 if use_filtered_lift_cost else 0,
+                        twin_fresh=twin_fresh)
     if lift_ticks is None:
         # Twin: the same PI reading times for every policy.
         t = time[pi_ticks]
         error = history[..., pi_ticks, 0] - reference[pi_ticks]
         start = np.flatnonzero(np.diff(np.floor(t / cost_bin).astype(int), prepend=-1))
-        means = np.add.reduceat(error, start, axis=-1) / np.diff(np.r_[start, len(t)])
-        return np.mean(means**2, axis=-1)
+        if twin_fresh is None:
+            means = np.add.reduceat(error, start, axis=-1) / np.diff(np.r_[start, len(t)])
+            return np.mean(means**2, axis=-1)
+        # Only fresh readings enter each window, and a window without one is skipped, as on the bench.
+        weight = np.asarray(twin_fresh, dtype=float)
+        counts = np.add.reduceat(weight, start)
+        used = counts > 0
+        sums = np.add.reduceat(error * weight, start, axis=-1)
+        means = np.divide(sums, counts, out=np.zeros_like(sums), where=used)
+        return np.mean(means**2, axis=-1, where=used)
 
     def one(h, ticks, times):
         # Bench: only fresh readings, at the times they were actually taken.
@@ -640,13 +676,13 @@ def tracking_mse(history, lift_ticks=None, sample_times=None):
     return np.array([one(h, k, t) for h, k, t in zip(history, lift_ticks, sample_times)])
 
 
-def score(history, lift_ticks=None, sample_times=None):
+def score(history, lift_ticks=None, sample_times=None, twin_fresh=None):
     # The bench may apply a PI target a few milliseconds into its period.
     target_ticks = pi_ticks if lift_ticks is None else pi_end_ticks
     angle_changes = np.diff(np.rad2deg(history[..., target_ticks, 4]), axis=-1)
     pulse_changes = np.diff(history[..., ::lqr_steps, 5], axis=-1)
     pulse_count = np.sum(np.abs(history[..., 5]), axis=-1)
-    return (tracking_mse(history, lift_ticks, sample_times)
+    return (tracking_mse(history, lift_ticks, sample_times, twin_fresh)
             + np.mean(alpha_cost * angle_changes**2, axis=-1)
             + np.mean(pulse_switch_weight * pulse_changes**2, axis=-1)
             + pulse_weight * pulse_count)
@@ -722,11 +758,14 @@ def twin_costs(policies):
     if gp_only:
         return np.zeros(len(policies))
     if not use_twin_noise:
-        return score(twin_episode(policies, twin_tau, twin_coeffs, fan))
-    # Reuse the same traces for every policy, including after twin updates.
-    costs = [score(twin_episode(policies, twin_tau, twin_coeffs, fan,
-                                noise_seed=[run_seed, 4, repeat]))
-             for repeat in range(N_MC)]
+        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan, return_fresh=True)
+        return score(history, twin_fresh=fresh)
+    # Reuse the same traces and reading slots for every policy, including after twin updates.
+    costs = []
+    for repeat in range(N_MC):
+        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan,
+                                      noise_seed=[run_seed, 4, repeat], return_fresh=True)
+        costs.append(score(history, twin_fresh=fresh))
     return np.mean(costs, axis=0)
 
 
@@ -979,17 +1018,36 @@ elif best_section == 'posterior':
 else:
     raise ValueError(f'Unknown policy selection method {best_section!r}')
 
-# Re-run the best candidates, because 50 noisy episodes cannot separate policies that differ by less than the noise.
-confirmation_trials, confirmation_costs = [], []
+# Re-run the best candidates, because 20 noisy episodes cannot separate policies that differ by less than the noise.
+# The repeats are interleaved in rounds, so a slow drift of the rig hits every candidate equally. The order inside a round
+# is shuffled, so an effect of the position in the round (for example the first run after a policy switch) does not always
+# hit the same candidate. A candidate never keeps its position from one round to the next.
+confirmation_trials, confirmation_costs, confirmation_order = [], [], []
 if confirm_top:
-    for j in (int(j) for j in np.argsort(posterior_objectives)[:confirm_top]):
-        costs = []
-        for repeat in range(confirm_repeats):
-            print(f'Confirming trial {j + 1} ({repeat + 1}/{confirm_repeats})', flush=True)
+    candidates = [int(j) for j in np.argsort(posterior_objectives)[:confirm_top]]
+    n_cand = len(candidates)
+    order_rng = np.random.default_rng([run_seed, 11])  # Separate stream: the search itself is not affected.
+    candidate_costs = np.full((n_cand, confirm_repeats), np.nan)
+    previous_order = None
+    for repeat in range(confirm_repeats):
+        order = np.arange(n_cand)
+        if confirm_shuffle and n_cand > 1:
+            while True:
+                order = order_rng.permutation(n_cand)
+                if previous_order is None or not np.any(order == previous_order):
+                    break
+        previous_order = order
+        confirmation_order.append([candidates[i] for i in order])
+        print(f'Confirmation round {repeat + 1}/{confirm_repeats}: trials {[candidates[i] + 1 for i in order]}', flush=True)
+        for i in order:
+            j = candidates[i]
             repeat_record, repeat_times, repeat_ticks, _ = plant_episode(selected_policies[j], fan)
-            costs.append(float(score(repeat_record, repeat_ticks, repeat_times)))
+            candidate_costs[i, repeat] = float(score(repeat_record, repeat_ticks, repeat_times))
+            print(f'  trial {j + 1}: cost {candidate_costs[i, repeat]:.1f}', flush=True)
+    for i, j in enumerate(candidates):
+        costs = candidate_costs[i]
         confirmation_trials.append(j)
-        confirmation_costs.append(costs)
+        confirmation_costs.append(costs.tolist())
         spread = np.std(costs, ddof=1) if len(costs) > 1 else np.nan
         print(f'  trial {j + 1}: posterior {posterior_objectives[j]:.1f}, first run {measured_scores[j]:.1f}, '
               f'repeats {np.mean(costs):.1f} +- {spread:.1f}', flush=True)
@@ -1078,9 +1136,10 @@ np.savez_compressed(
     gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
     fresh_lift_cost=True, use_filtered_lift_cost=use_filtered_lift_cost,
     use_binned_cost=use_binned_cost, cost_bin=cost_bin, pulse_weight=pulse_weight,
-    confirm_top=confirm_top, confirm_repeats=confirm_repeats,
+    confirm_top=confirm_top, confirm_repeats=confirm_repeats, confirm_shuffle=confirm_shuffle,
     confirmation_trials=np.asarray(confirmation_trials, dtype=int),
-    confirmation_costs=np.asarray(confirmation_costs, dtype=float).reshape(len(confirmation_trials), -1),
+    confirmation_costs=np.asarray(confirmation_costs, dtype=float).reshape(len(confirmation_trials), confirm_repeats if confirm_top else 0),
+    confirmation_order=np.asarray(confirmation_order, dtype=int).reshape(confirm_repeats if confirm_top else 0, len(confirmation_trials)),
     tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
     best_trial=best_trial, best_section=best_section, measured_scores=measured_scores,
     posterior_objectives=posterior_objectives,
@@ -1112,6 +1171,7 @@ np.savez_compressed(
     dt=dt, model_dt=dt, pi_dt=pi_dt, lqr_dt=lqr_dt,
     n_candidates=n_candidates, n_initial=n_initial, n_trials=n_trials, run_seed=run_seed,
     theta=theta, mu=mu, sigma=sigma, measurement_std=measurement_std, use_twin_noise=use_twin_noise, N_MC=N_MC,
+    use_twin_read_gaps=use_twin_read_gaps, twin_read_gap_pmf=twin_read_gap_pmf,
     lqr_pulse_weight=lqr_pulse_weight, optimize_r=optimize_r, r_bounds=r_bounds,
     alpha_cost=alpha_cost, pulse_switch_weight=pulse_switch_weight, search_bounds=search_bounds,
     gp_only=gp_only, use_gp_correction=use_gp_correction, update_feedforward=update_feedforward,
