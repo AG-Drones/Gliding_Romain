@@ -51,7 +51,7 @@ pi_multiplier = pi_fac if use_pi_average else 1
 assert isinstance(pi_multiplier, int) and 1 <= pi_multiplier <= round(base_pi_dt / dt)
 pi_dt = base_pi_dt / pi_multiplier
 lqr_steps = round(lqr_dt / dt)
-use_lift_filter = True  # Exponential PI filter when use_pi_average is False.
+use_lift_filter   = True  # Exponential PI filter when use_pi_average is False.
 lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential average.
 n_initial, n_trials = 6, 20
 n_candidates, plot_points = 100, 15
@@ -78,7 +78,9 @@ run_seed = 0
 rng = np.random.default_rng(7 + run_seed)
 ard_active          = use_ard and not gp_only
 
-initial_tau                = 1.3
+use_fan_delay              = True
+fan_delay_s                = 0.61 if use_fan_delay else 0.
+initial_tau                = 0.67 if use_fan_delay else 1.3
 use_calibration_coeffs     = False  # True fits the initial lift polar to the calibration measurements.
 default_coeffs             = np.array([0., 100., 0.3, 5.])
 twin_tau                   = initial_tau
@@ -208,6 +210,14 @@ def filter_lift_for_pi(lift, previous, recent_lifts):
     return previous + lift_filter_alpha * (lift - previous)
 
 
+def delayed_fan_command(commands):
+    """Delay each model input on the dt grid, holding its initial duty before t=0."""
+    if not use_fan_delay:
+        return commands
+    ticks = np.arange(np.shape(commands)[-1]) - round(fan_delay_s / dt)
+    return np.take(commands, np.maximum(ticks, 0), axis=-1)
+
+
 def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0):
     policies = np.atleast_2d(policies)
     count = len(policies)
@@ -226,7 +236,7 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
         noise = np.random.default_rng(noise_seed).normal(mu, measurement_std, len(fan_command))
     zero = np.zeros(count)
     gains = np.array([lqr_gain(weight) for weight in policy_r(policies)])
-    for k, command in enumerate(fan_command):
+    for k, command in enumerate(delayed_fan_command(fan_command)):
         if k == 0 or pi_slots[k] != pi_slots[k - 1]:
             # Like the rig, hold the last lift sample between PI updates.
             lift = twin_lift(state[:, 0], actual_fan, coefficients)
@@ -355,6 +365,8 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
     recent_lifts = deque([lift], maxlen=pi_multiplier)
     target = pitch
     estimated_fan = float(duty)
+    model_duty = duty
+    pending_duties = deque()
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policy)
     # Keep the replay grid even when the Arduino takes longer than one tick.
     history = np.empty((len(time), 9))
@@ -384,7 +396,13 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
             interval = elapsed - sample_times[previous_k]
             pitch_rate = (pitch - state[0]) / interval
             state[1] += 0.3 * (pitch_rate - state[1])
-            estimated_fan += interval / fan_tau * (duty - estimated_fan)
+            # Split the actual elapsed interval if a delayed step falls inside it.
+            start = sample_times[previous_k]
+            while pending_duties and pending_duties[0][0] <= elapsed:
+                change_time, next_duty = pending_duties.popleft()
+                estimated_fan += (change_time - start) / fan_tau * (model_duty - estimated_fan)
+                start, model_duty = change_time, next_duty
+            estimated_fan += (elapsed - start) / fan_tau * (model_duty - estimated_fan)
         state[0] = pitch
         sample_times[k] = elapsed
 
@@ -428,6 +446,11 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
         if command != duty:
             duty = int(command)
             set_allfans(ser_fan, duty, sleepTime=0.)
+            # Only the estimator waits. The physical fans receive the command immediately.
+            if use_fan_delay:
+                pending_duties.append((elapsed + fan_delay_s, duty))
+            else:
+                model_duty = duty
         history[k] = [lift, *state, target, pulse, duty, estimated_fan, pi_lift]
         if pulse:
             # The hardware direction is opposite to the model pulse sign.
@@ -481,6 +504,7 @@ def replay_matrix(tau, fan_command, free_angles, lift_ticks):
     """Polar features using predicted airflow, never the plant's hidden fan state."""
     b = dt / tau
     # A missed slot can delay a step. Replay the duty actually sent in each trial.
+    fan_command = delayed_fan_command(fan_command)
     initial_duty = fan_command[:, :1]
     airflow = initial_duty + lfilter([0., b], [1., -(1. - b)], fan_command - initial_duty, axis=1)
     # Keep the initial reading and each new lift sample once, even if its value repeats.
@@ -1013,6 +1037,7 @@ np.savez_compressed(
     best_validation_lift_ticks=best_validation_lift_ticks,
     candidate_pools=candidate_pools, candidate_twin_scores=candidate_twin_scores,
     proposal_lower=proposal_lower, proposal_upper=proposal_upper, expected_improvement=ei_history,
+    use_fan_delay=use_fan_delay, fan_delay_s=fan_delay_s,
     initial_tau=initial_tau, initial_coeffs=initial_coeffs, twin_tau=twin_tau, twin_coeffs=twin_coeffs,
     controller_tau=controller_tau, controller_coeffs=controller_coeffs,
     controller_tau_history=controller_tau_history, controller_coeff_history=controller_coeff_history,
