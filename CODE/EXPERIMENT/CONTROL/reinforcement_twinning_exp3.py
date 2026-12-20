@@ -49,12 +49,13 @@ pi_multiplier = pi_fac if use_pi_average else 1
 assert isinstance(pi_multiplier, int) and 1 <= pi_multiplier <= round(base_pi_dt / dt)
 pi_dt = base_pi_dt / pi_multiplier
 lqr_steps = round(lqr_dt / dt)
+use_rate_anti_windup = True  # Limit integral growth to the motor travel available before the next PI update.
 use_lift_filter   = True  # Exponential PI filter when use_pi_average is False.
 lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential average.
 
 # Total training budget includes the randomized, repeated comparison at the end.
 n_trials = 50
-n_initial = 16
+n_initial = 12
 n_finalists, n_repeats = 3, 4
 n_search = n_trials - n_finalists * n_repeats
 if not 5 <= n_initial < n_search or n_finalists < 2 or n_repeats < 2:
@@ -102,7 +103,7 @@ coefficient_scales         = np.array([40., 300., 2., 10.])
 # Equal weight on immediate filtered tracking and persistent signed error.
 use_filtered_lift_cost = True
 tracking_window_s = 0.5
-window_weight = 0.5
+window_weight = 1 # J=0.5J_{\mathrm{filtered}}+0.5J_{\mathrm{window}} +J_{\alpha}+J_{\mathrm{pulse}}
 alpha_cost          = 2.
 pulse_switch_weight = 1.
 
@@ -219,6 +220,18 @@ def filter_lift_for_pi(lift, previous, recent_lifts):
     return previous + lift_filter_alpha * (lift - previous)
 
 
+def rate_aware_integral(previous, candidate, ki, proportional, motor, k, pulse_due):
+    """Keep the PI integral from driving the target beyond the motor's reach."""
+    # Count the remaining LQR slots, including the current one only if still available.
+    slots = pi_end_ticks[pi_slots[k]] // lqr_steps - k // lqr_steps + int(pulse_due)
+    travel = slots * max_pulses * motor_step
+    gap = proportional + ki * previous - motor
+    change = ki * (candidate - previous)
+    # Allow recovery from either side. Never force the integral to cancel a feedforward step.
+    allowed = np.clip(change, np.minimum(-travel - gap, 0.), np.maximum(travel - gap, 0.))
+    return candidate - (change - allowed) / np.where(ki == 0., 1., ki)
+
+
 def delayed_fan_command(commands):
     """Delay each model input on the dt grid, holding its initial duty before t=0."""
     if not use_fan_delay:
@@ -328,7 +341,11 @@ def twin_costs(policies):
             proportional = nominal + kp * error
             requested = proportional + ki * candidate
             excess = requested - np.clip(requested, -angle_limit, angle_limit)
-            integral = np.where(excess * ki * (candidate - integral) <= 0., candidate, integral)
+            candidate = np.where(excess * ki * (candidate - integral) <= 0., candidate, integral)
+            if use_rate_anti_windup:
+                candidate = rate_aware_integral(integral, candidate, ki, proportional,
+                                                state[:, 2], k, k % lqr_steps == 0)
+            integral = candidate
             targets[j] = np.clip(proportional + ki * integral, -angle_limit, angle_limit)
 
         pulse = 0.
@@ -525,7 +542,14 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
                 nominal_pitch = nominal_pitch_command(
                     lift_ref, estimated_fan, inverse_coeffs, kappa, zeta)
             pi_interval = pi_dt if previous_k < 0 else elapsed - last_pi
+            previous_integral = controller.integral
             target = controller.command(pi_lift, lift_ref, pi_interval, angle_limit, nominal_pitch)
+            if use_rate_anti_windup:
+                proportional = nominal_pitch + controller.kp * ((lift_ref - pi_lift) / 40.)
+                controller.integral = rate_aware_integral(
+                    previous_integral, controller.integral, controller.ki, proportional,
+                    state[2], k, k // lqr_steps > previous_k // lqr_steps)
+                target = np.clip(proportional + controller.ki * controller.integral, -angle_limit, angle_limit)
             last_pi = elapsed
         lift_ticks[k] = lift_tick
 
@@ -1061,6 +1085,7 @@ if __name__ == '__main__':
                          'pulses', 'fan_command_pct', 'estimated_fan_pct', 'filtered_lift_gf'],
         use_lift_filter=use_pi_average or use_lift_filter, lift_filter_alpha=lift_filter_alpha,
         use_pi_average=use_pi_average, pi_fac=pi_fac, base_pi_dt=base_pi_dt,
+        use_rate_anti_windup=use_rate_anti_windup,
         pi_ticks=pi_ticks, times_per_sample=times_per_sample,
         episodes=episodes, episode_times=episode_times, episode_lift_ticks=episode_lift_ticks,
         plant_dt_lqr=plant_dt_lqr, validation_plant_dt_lqr=[baseline_validation_dt_lqr, best_validation_dt_lqr],

@@ -130,6 +130,8 @@ motor_step = np.deg2rad(360. / motor_resolution)
 angle_limit = np.deg2rad(15.)
 hard_pitch_limit = np.deg2rad(17.)
 max_pulses = 1
+use_rate_aware_pi = True  # The PI target also stops at the pitch motor's top speed, and the integrator freezes there like at angle_limit.
+pi_rate_scale = 1.  # Target slew limit as a fraction of the motor's top speed, max_pulses * motor_step / lqr_dt (22.5 deg/s).
 settling_time = 4.
 
 time = np.arange(0., duration, dt)
@@ -143,6 +145,50 @@ fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
 fan[fan == 30] = 35
 validation_profile = fan_disturbance(time, test_nb=3)
 validation_fan = np.rint(validation_profile).astype(int)
+
+
+class RateAwareLiftPI(LiftPI):
+    """LiftPI whose target is also limited in speed, as the pitch motor is (one pulse per LQR step at most).
+
+    LiftPI freezes its integrator only when the target would pass the pitch angle limit. After a fast change of the
+    nominal pitch the target runs ahead of the motor for a few tenths of a second and the integrator winds up
+    meanwhile. Here the target follows the motor's top speed and that speed limit counts as saturation in the same
+    conditional-integration test.
+    """
+
+    def __init__(self, kp_deg, ki_deg_per_s, rate_limit, angle=None):
+        self.rate_limit = rate_limit
+        super().__init__(kp_deg, ki_deg_per_s)
+        self.previous = angle  # The first target starts from the motor angle: it cannot jump either.
+
+    def reset(self):
+        super().reset()
+        self.previous = None
+
+    def command(self, lift_g, reference_g, dt, angle_limit, nominal_pitch):
+        error = (reference_g - lift_g) / 40.
+        candidate = np.clip(self.integral + dt * error, -2., 2.)
+        proportional = nominal_pitch + self.kp * error
+        raw = proportional + self.ki * candidate
+        low, high = -angle_limit, angle_limit
+        if self.previous is not None:
+            step = self.rate_limit * dt
+            low, high = max(low, self.previous - step), min(high, self.previous + step)
+        limited = np.clip(raw, low, high)
+        if (raw - limited) * self.ki * (candidate - self.integral) <= 0.:
+            self.integral = candidate
+        self.previous = np.clip(proportional + self.ki * self.integral, low, high)
+        return self.previous
+
+
+pi_rate_limit = pi_rate_scale * max_pulses * motor_step / lqr_dt  # rad/s
+
+
+def make_pi(gains, angle=None):
+    """Lift PI of one policy. angle is the pitch the target starts from (the plain LiftPI ignores it)."""
+    if use_rate_aware_pi:
+        return RateAwareLiftPI(*gains, rate_limit=pi_rate_limit, angle=angle)
+    return LiftPI(*gains)
 
 
 # %% Bench calibration and mechanical model
@@ -256,7 +302,7 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
     fan_step = dt / response_tau
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policies)
     estimate_step = dt / fan_tau
-    controllers = [LiftPI(*gains) for gains in policies[:, pi_columns]]
+    controllers = [make_pi(gains, initial_state[0]) for gains in policies[:, pi_columns]]
     pi_lift = None
     recent_lifts = deque(maxlen=pi_multiplier)
     targets = state[:, 0].copy()
@@ -374,8 +420,11 @@ def read_pitch():
     return pitch
 
 
+last_pi_integral = None
+
+
 def plant_episode(policy, fan_command, *, smooth_fan=False):
-    controller = LiftPI(*policy[pi_columns])
+    global last_pi_integral
     gain = lqr_gain(float(policy_r(policy)))
     setDelayMotor_arduino(ser_encoder, 10000)
     gotoPitchAngle_arduino(ser_encoder, zero_pitch)
@@ -396,12 +445,14 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
     pi_lift = lift
     recent_lifts = deque([lift], maxlen=pi_multiplier)
     target = pitch
+    controller = make_pi(policy[pi_columns], pitch)
     estimated_fan = float(duty)
     model_duty = duty
     pending_duties = deque()
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policy)
     # Keep the replay grid even when the Arduino takes longer than one tick.
     history = np.empty((len(time), 9))
+    pi_integral = np.zeros(len(time))  # Integrator state of the PI at each tick.
     sample_times = np.full(len(time), np.nan)
     lift_ticks = np.empty(len(time), dtype=int)
     history[0] = [lift, *state, target, 0, duty, estimated_fan, pi_lift]
@@ -484,6 +535,7 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
             else:
                 model_duty = duty
         history[k] = [lift, *state, target, pulse, duty, estimated_fan, pi_lift]
+        pi_integral[k] = controller.integral
         if pulse:
             # The hardware direction is opposite to the model pulse sign.
             moveOneStepWait_arduino(ser_encoder, -pulse)
@@ -514,6 +566,8 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
     history[missed] = history[source[missed]]
     history[missed, 3] += motor_step * history[missed, 5]
     history[missed, 5] = 0.
+    pi_integral[missed] = pi_integral[source[missed]]
+    last_pi_integral = pi_integral  # The episode's integrator trace, picked up by the callers that save it.
     mean_dt_lqr = np.mean(np.diff(lqr_starts)) if len(lqr_starts) > 1 else np.nan
     return history, sample_times[source], lift_ticks[source], mean_dt_lqr
 
@@ -886,6 +940,7 @@ setToleranceMotor_arduino(ser_encoder, np.rad2deg(motor_step))
 selected_policies, measured_scores, episodes, twin_scores = [], [], [], []  # One entry per trial. episodes holds its first episode.
 all_episodes, all_episode_times, all_episode_lift_ticks = [], [], []  # One entry per bench episode, n_per_trial per trial.
 all_plant_dt_lqr, all_episode_trial = [], []
+all_episode_integral = []  # PI integrator trace of each bench episode (multiply by Ki for the integral term).
 objective_scores, episode_times, episode_lift_ticks = [], [], []
 plant_dt_lqr = []  # Mean start-to-start LQR interval in seconds for each training episode.
 free_angle_records = []  # One entry per bench episode.
@@ -963,6 +1018,7 @@ for trial in range(n_trials):
         all_episode_times.append(sample_times)
         all_episode_lift_ticks.append(lift_ticks)
         all_plant_dt_lqr.append(mean_dt_lqr)
+        all_episode_integral.append(last_pi_integral)
         all_episode_trial.append(trial)
         if not gp_only and update_trials:
             free_angle_records.append(replay_angles(record[:, 5], record[0, 1:4]))
@@ -1141,8 +1197,10 @@ else:
 print(f'Validating the baseline and {best_section}-selected policy', flush=True)
 (baseline_validation, baseline_validation_time, baseline_validation_lift_ticks,
  baseline_validation_dt_lqr) = plant_episode(selected_policies[0], validation_profile, smooth_fan=True)
+baseline_validation_integral = last_pi_integral
 (best_validation, best_validation_time, best_validation_lift_ticks,
  best_validation_dt_lqr) = plant_episode(best_policy, validation_profile, smooth_fan=True)
+best_validation_integral = last_pi_integral
 lc_pool.shutdown()
 ser_encoder.close()
 ser_fan.close()
@@ -1202,6 +1260,9 @@ np.savez_compressed(
     all_episodes=np.stack(all_episodes), all_episode_times=np.stack(all_episode_times),
     all_episode_lift_ticks=np.stack(all_episode_lift_ticks), all_plant_dt_lqr=np.asarray(all_plant_dt_lqr),
     all_episode_trial=np.asarray(all_episode_trial, dtype=int),
+    all_episode_integral=np.asarray(all_episode_integral),
+    baseline_validation_integral=baseline_validation_integral, best_validation_integral=best_validation_integral,
+    use_rate_aware_pi=use_rate_aware_pi, pi_rate_scale=pi_rate_scale, pi_rate_limit=pi_rate_limit,
     confirm_top=confirm_top, confirm_repeats=confirm_repeats, confirm_shuffle=confirm_shuffle,
     confirmation_scores=np.asarray(confirmation_scores, dtype=float).reshape(len(confirmation_trials)),
     confirmation_trials=np.asarray(confirmation_trials, dtype=int),
