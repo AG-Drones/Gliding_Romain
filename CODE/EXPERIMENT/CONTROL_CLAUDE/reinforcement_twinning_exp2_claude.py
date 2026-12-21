@@ -56,7 +56,7 @@ lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential aver
 n_initial, n_trials = 6, 20
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
-gain_bounds      = np.array([[0., 3.], [0., 70.]])
+gain_bounds      = np.array([[0., 10.], [0., 70.]])
 use_affine_feedforward = True  # True tunes kappa, zeta, Kp, Ki using the fixed initial inverse.
 kappa_bounds = (0.8, 2.)  # Lower bound raised from 0: kappa<0.6 gave costs far above the rest and dominated the calibration slope.
 zeta_bounds_deg = (-5., 5.)
@@ -110,13 +110,20 @@ assert isinstance(n_per_trial, int) and n_per_trial >= 1
 confirm_shuffle = True  # Repeats run in rounds (one episode per candidate per round). True: random order inside each round, never the same position twice in a row. False: fixed posterior-rank order.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
-use_integral = True  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
+use_integral = False  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
 fixed_ki     = 0.    # Ki (deg/s) of every policy when use_integral is False.
 
 theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of this test.
 measurement_std  = sigma / np.sqrt(2. * theta)
 use_twin_noise = True  # Simulated lift only. The bench already measures noisy lift.
 N_MC = 5  # Number of noisy twin rollouts per policy.
+random_fan = False  # True: every trial runs its own random step disturbance (its n_per_trial episodes share it), and the search minimises the expected cost over such disturbances.
+random_fan_range = (35, 50)     # Duty bounds (%) of every level.
+random_fan_steps = (1, 6)       # Number of duty changes per episode, drawn uniformly in this range (inclusive).
+random_fan_min_jump = 5         # Smallest duty change of a step (%), so every step is a real disturbance.
+random_fan_min_dwell = 1.5      # s. Shortest plateau: smallest time between two steps, and between a step and the episode start or end.
+random_fan_time_grid = 0.5      # s. Step times are multiples of this.
+random_fan_bank = 10            # Fixed random profiles averaged by the twin to predict the expected cost of a policy.
 use_twin_read_gaps = True  # The twin gets a fresh lift reading only on some PI slots, like the rig (about 64 % of them). False: a fresh reading at every slot.
 # P(gap = 1, 2, ... PI slots between two fresh readings). Measured on data/1.npz (20 episodes, pi_fac 3, times_per_sample 3).
 # A load-cell batch that is still running at the next slot delays the reading by a slot. Re-measure if pi_fac or times_per_sample change.
@@ -147,6 +154,38 @@ fan = np.rint(fan_disturbance(time, test_nb=1)).astype(int)
 fan[fan == 30] = 35
 validation_profile = fan_disturbance(time, test_nb=3)
 validation_fan = np.rint(validation_profile).astype(int)
+
+
+def random_fan_profile(generator):
+    """Random step disturbance: integer duties in random_fan_range, random_fan_steps changes of at least
+    random_fan_min_jump, at least random_fan_min_dwell apart and from both ends of the episode."""
+    low, high = random_fan_range
+    grid = np.arange(random_fan_min_dwell, duration - random_fan_min_dwell + 1e-9, random_fan_time_grid)
+    n_steps = int(generator.integers(random_fan_steps[0], random_fan_steps[1] + 1))
+    while True:  # Redraw the times until the steps are far enough apart.
+        step_times = np.sort(generator.choice(grid, size=n_steps, replace=False))
+        if n_steps < 2 or np.diff(step_times).min() >= random_fan_min_dwell - 1e-9:
+            break
+    duties_ = np.arange(low, high + 1)
+    levels = [int(generator.choice(duties_))]
+    for _ in range(n_steps):
+        levels.append(int(generator.choice(duties_[np.abs(duties_ - levels[-1]) >= random_fan_min_jump])))
+    profile = np.full(len(time), levels[0], dtype=int)
+    for step_time, level in zip(step_times, levels[1:]):
+        profile[time >= step_time - 1e-9] = level
+    return profile
+
+
+if random_fan:
+    assert random_fan_range[1] - random_fan_range[0] >= random_fan_min_jump
+    assert (random_fan_steps[1] - 1) * random_fan_min_dwell <= duration - 2 * random_fan_min_dwell
+    # Separate seeded streams: the trial, confirmation and prediction disturbances do not depend on each other.
+    trial_fans = [random_fan_profile(np.random.default_rng([run_seed, 13, t])) for t in range(n_trials)]
+    confirmation_fans = [random_fan_profile(np.random.default_rng([run_seed, 15, r]))
+                         for r in range(confirm_repeats)]
+    prediction_fans = [random_fan_profile(np.random.default_rng([run_seed, 14, b])) for b in range(random_fan_bank)]
+else:
+    trial_fans, confirmation_fans, prediction_fans = [fan] * n_trials, [fan] * confirm_repeats, [fan]
 
 
 class RateAwareLiftPI(LiftPI):
@@ -220,6 +259,14 @@ def calibration_lift(angle, duty):
 trim = np.clip(np.interp(reference[0], [calibration_lift(a, fan[0]) for a in angles], angles),
                -angle_limit, angle_limit)
 initial_state = np.array([trim, 0., trim])
+
+
+@lru_cache(maxsize=256)
+def trim_state(duty):
+    """Twin initial state for an episode that starts at another duty than the nominal profile."""
+    angle = np.clip(np.interp(reference[0], [calibration_lift(a, duty) for a in angles], angles),
+                    -angle_limit, angle_limit)
+    return np.array([angle, 0., angle])
 A, B = wing_model(dt, motor_step)
 Ad = np.linalg.matrix_power(A, lqr_steps)
 Bd = np.linalg.matrix_power(A, lqr_steps - 1) @ B
@@ -298,13 +345,14 @@ def delayed_fan_command(commands):
 def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0, return_fresh=False):
     policies = np.atleast_2d(policies)
     count = len(policies)
-    state = np.tile(initial_state, (count, 1))
+    start = initial_state if fan_command[0] == fan[0] else trim_state(float(fan_command[0]))
+    state = np.tile(start, (count, 1))
     actual_fan = float(fan_command[0])
     estimated_fan = np.full(count, actual_fan)
     fan_step = dt / response_tau
     fan_tau, inverse_coeffs, kappa, zeta = controller_model(policies)
     estimate_step = dt / fan_tau
-    controllers = [make_pi(gains, initial_state[0]) for gains in policies[:, pi_columns]]
+    controllers = [make_pi(gains, start[0]) for gains in policies[:, pi_columns]]
     pi_lift = None
     recent_lifts = deque(maxlen=pi_multiplier)
     targets = state[:, 0].copy()
@@ -856,9 +904,22 @@ def new_candidates(lo, hi, generator):
     return fix_integral(points)
 
 
-def twin_costs(policies):
+def twin_costs(policies, fan_profiles=None):
+    """Twin cost of each policy. By default the mean over prediction_fans (the nominal profile unless random_fan)."""
     if gp_only:
         return np.zeros(len(policies))
+    profiles = prediction_fans if fan_profiles is None else fan_profiles
+    if len(profiles) > 1:
+        # Each profile gets its own noise. The profiles already average the noise, so N_MC is split between them.
+        repeats = max(1, -(-N_MC // len(profiles))) if use_twin_noise else 1
+        costs = []
+        for b, profile in enumerate(profiles):
+            for repeat in range(repeats):
+                history, fresh = twin_episode(policies, twin_tau, twin_coeffs, profile,
+                                              noise_seed=[run_seed, 4, repeat, b], return_fresh=True)
+                costs.append(score(history, twin_fresh=fresh))
+        return np.mean(costs, axis=0)
+    fan = profiles[0]
     if not use_twin_noise:
         history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan, return_fresh=True)
         return score(history, twin_fresh=fresh)
@@ -869,6 +930,13 @@ def twin_costs(policies):
                                       noise_seed=[run_seed, 4, repeat], return_fresh=True)
         costs.append(score(history, twin_fresh=fresh))
     return np.mean(costs, axis=0)
+
+
+def own_twin_scores(policies, trials):
+    """Twin cost of each tested policy under the disturbance its own trial ran with (the GP training input)."""
+    if not random_fan:
+        return twin_costs(policies)
+    return np.array([twin_costs([policy], [trial_fans[t]])[0] for policy, t in zip(policies, trials)])
 
 
 def learn_ard(controller_tau, controller_coeffs):
@@ -955,6 +1023,7 @@ get_positionDegree(ser_encoder)
 get_positionDegree(ser_encoder)
 setToleranceMotor_arduino(ser_encoder, np.rad2deg(motor_step))
 
+twin_bank_scores = []  # Twin prediction (expected cost) of each tested policy. Equals twin_scores unless random_fan.
 selected_policies, measured_scores, episodes, twin_scores = [], [], [], []  # One entry per trial. episodes holds its first episode.
 all_episodes, all_episode_times, all_episode_lift_ticks = [], [], []  # One entry per bench episode, n_per_trial per trial.
 all_plant_dt_lqr, all_episode_trial = [], []
@@ -992,7 +1061,7 @@ for trial in range(n_trials):
         archive = np.asarray(selected_policies)
         predict, hyperparameters = fit_surrogate(archive, np.asarray(measured_scores), twin_scores, ard_lengths)
         gp_hyperparameter_history[trial] = hyperparameters
-        archive_mean, _ = predict(archive, twin_scores)
+        archive_mean, _ = predict(archive, twin_bank_scores)
         archive_objective = archive_mean + gain_penalty(archive)
         incumbent = int(np.argmin(archive_objective))
 
@@ -1026,8 +1095,10 @@ for trial in range(n_trials):
     trial_records, trial_times, trial_ticks, trial_dt_lqr = [], [], [], []
     for repeat in range(n_per_trial):
         print(f'Running plant trial {trial + 1}/{n_trials}'
-              + (f', episode {repeat + 1}/{n_per_trial}' if n_per_trial > 1 else ''), flush=True)
-        record, sample_times, lift_ticks, mean_dt_lqr = plant_episode(policy, fan)
+              + (f', episode {repeat + 1}/{n_per_trial}' if n_per_trial > 1 else '')
+              + (f', random disturbance with {np.count_nonzero(np.diff(trial_fans[trial]))} steps' if random_fan else ''),
+              flush=True)
+        record, sample_times, lift_ticks, mean_dt_lqr = plant_episode(policy, trial_fans[trial])
         trial_records.append(record)
         trial_times.append(sample_times)
         trial_ticks.append(lift_ticks)
@@ -1052,7 +1123,8 @@ for trial in range(n_trials):
     tracking_rmse[trial] = np.sqrt(np.mean([lift_mse(r, k, t)
                                             for r, k, t in zip(trial_records, trial_ticks, trial_times)]))
     objective_scores.append(measured_scores[-1] + gain_penalty(policy))
-    twin_scores.append(virtual_score)
+    twin_bank_scores.append(virtual_score)
+    twin_scores.append(float(own_twin_scores([policy], [trial])[0]) if random_fan else virtual_score)
     kp, ki = policy[pi_columns]
     affine_info = f'kappa={policy[0]:.4f}  zeta={policy[1]:.4f} deg  ' if use_affine_feedforward else ''
     score_fit = 'best' if objective_scores[-1] == min(objective_scores) else 'worse'
@@ -1109,7 +1181,9 @@ for trial in range(n_trials):
             if update_feedforward:
                 controller_tau, controller_coeffs = twin_tau, twin_coeffs
             # Re-score the original controllers on the updated prediction model.
-            twin_scores = twin_costs(selected_policies).tolist()
+            twin_bank_scores = twin_costs(selected_policies).tolist()
+            twin_scores = (own_twin_scores(selected_policies, range(len(selected_policies))).tolist()
+                           if random_fan else list(twin_bank_scores))
             twin_updated = True
         print(f'Twin update after trial {trial + 1}: tau={previous_tau:.3f} -> {twin_tau:.3f} s',
               flush=True)
@@ -1139,7 +1213,7 @@ for trial in range(n_trials):
 selected_policies = np.asarray(selected_policies)
 predict, final_gp_hyperparameters = fit_surrogate(
     selected_policies, np.asarray(measured_scores), twin_scores, ard_lengths)
-archive_mean, _ = predict(selected_policies, twin_scores)
+archive_mean, _ = predict(selected_policies, twin_bank_scores)
 posterior_objectives = archive_mean + gain_penalty(selected_policies)
 if best_section == 'greedy':
     best_trial = int(np.argmin(objective_scores))
@@ -1169,10 +1243,11 @@ if confirm_top:
                     break
         previous_order = order
         confirmation_order.append([candidates[i] for i in order])
-        print(f'Confirmation round {repeat + 1}/{confirm_repeats}: trials {[candidates[i] + 1 for i in order]}', flush=True)
+        print(f'Confirmation round {repeat + 1}/{confirm_repeats}: trials {[candidates[i] + 1 for i in order]}'
+              + (' (one random disturbance for the whole round)' if random_fan else ''), flush=True)
         for i in order:
             j = candidates[i]
-            repeat_record, repeat_times, repeat_ticks, _ = plant_episode(selected_policies[j], fan)
+            repeat_record, repeat_times, repeat_ticks, _ = plant_episode(selected_policies[j], confirmation_fans[repeat])
             candidate_costs[i, repeat] = float(score(repeat_record, repeat_ticks, repeat_times))
             for store, item in zip(candidate_runs[i], (repeat_record, repeat_ticks, repeat_times)):
                 store.append(item)
@@ -1273,6 +1348,11 @@ np.savez_compressed(
     policy_offset=policy_offset, policy_scale=policy_scale,
     gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
     use_integral=use_integral, fixed_ki=fixed_ki,
+    random_fan=random_fan, random_fan_range=random_fan_range, random_fan_steps=random_fan_steps,
+    random_fan_min_jump=random_fan_min_jump, random_fan_min_dwell=random_fan_min_dwell,
+    random_fan_time_grid=random_fan_time_grid, random_fan_bank=random_fan_bank,
+    trial_fans=np.asarray(trial_fans), confirmation_fans=np.asarray(confirmation_fans),
+    prediction_fans=np.asarray(prediction_fans), twin_bank_scores=np.asarray(twin_bank_scores),
     fresh_lift_cost=True, use_filtered_lift_cost=use_filtered_lift_cost,
     use_binned_cost=use_binned_cost, cost_bin=cost_bin, pulse_weight=pulse_weight,
     n_per_trial=n_per_trial, pool_trial_lift=pool_trial_lift, trial_episode_costs=trial_episode_costs,
