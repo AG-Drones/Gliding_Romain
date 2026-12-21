@@ -18,7 +18,7 @@ else:
 
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261210_100822.npz' # 100822# '174701.npz' #171446.npz
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261208_174701.npz' # 100822# '174701.npz' #171446.npz
-recording = HERE / 'data' / '4.npz' # 100822# '174701.npz' #171446.npz
+recording = HERE / 'data' / '5.npz' # 100822# '174701.npz' #171446.npz
 legacy_lift_filter_alpha = 0.5  # New measurement weight for recordings without filter settings.
 calibration_data = None  # Set to a Path to override the calibration data directory.
 calibration_basis = 'lc_reduced'  # Same basis as the bench script.

@@ -80,12 +80,17 @@ ard_active          = use_ard and not gp_only
 
 use_fan_delay              = True
 fan_delay_s                = 0.61 if use_fan_delay else 0.
-initial_tau                = 0.67 if use_fan_delay else 1.3
+initial_tau    = 0.45 if use_fan_delay else 1.3
 use_calibration_coeffs     = False  # True fits the initial lift polar to the calibration measurements.
-default_coeffs             = np.array([0., 100., 0.3, 5.])
+default_coeffs             = np.array([-21.92, -207.44, 1.08, 10.04]) #np.array([0., 100., 0.3, 5.])
 twin_tau                   = initial_tau
 tau_bounds, accept_margin  = (0.3, 5.), 1e-3
 fit_tau_after_steps_only   = True  # Score tau only during the first 1.5 s after each fan step.
+fit_fan_delay              = True  # With use_fan_delay, twin updates refit the airflow delay together with tau.
+fan_delay_bounds           = (0.3, 1.)  # s. Range searched for the delay.
+fan_delay_step             = 0.01       # s. Resolution of the delay search (rounded to the dt grid).
+twin_delay                 = fan_delay_s  # Airflow delay of the prediction twin. Updated by accepted twin fits.
+controller_delay           = fan_delay_s  # Delay of the controller's fan estimate. Follows the twin only with update_feedforward.
 update_trials = tuple(range(6, n_trials-6, 6))  # Use () for a fixed-twin comparison.
 feedforward        = True
 update_feedforward = True  # Deploy accepted twin updates in subsequent policies
@@ -334,15 +339,18 @@ def twin_fresh_slots(rng, n_slots):
     return fresh
 
 
-def delayed_fan_command(commands):
-    """Delay each model input on the dt grid, holding its initial duty before t=0."""
+def delayed_fan_command(commands, delay=None):
+    """Delay each model input on the dt grid, holding its initial duty before t=0. delay defaults to fan_delay_s."""
     if not use_fan_delay:
         return commands
-    ticks = np.arange(np.shape(commands)[-1]) - round(fan_delay_s / dt)
+    ticks = np.arange(np.shape(commands)[-1]) - round((fan_delay_s if delay is None else delay) / dt)
     return np.take(commands, np.maximum(ticks, 0), axis=-1)
 
 
-def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0, return_fresh=False):
+def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_seed=0, return_fresh=False,
+                 response_delay=None):
+    """response_tau, response_delay and coefficients describe the simulated airflow and lift (response_delay defaults
+    to twin_delay). The controller's own fan estimate keeps controller_delay."""
     policies = np.atleast_2d(policies)
     count = len(policies)
     start = initial_state if fan_command[0] == fan[0] else trim_state(float(fan_command[0]))
@@ -363,7 +371,9 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
     fresh_slot = twin_fresh_slots(rng, len(pi_ticks))  # Drawn after the noise, which therefore does not change.
     zero = np.zeros(count)
     gains = np.array([lqr_gain(weight) for weight in policy_r(policies)])
-    for k, command in enumerate(delayed_fan_command(fan_command)):
+    estimate_commands = delayed_fan_command(fan_command, controller_delay)
+    plant_commands = delayed_fan_command(fan_command, twin_delay if response_delay is None else response_delay)
+    for k, command in enumerate(plant_commands):
         if k == 0 or pi_slots[k] != pi_slots[k - 1]:
             # Like the rig, hold the last lift sample between PI updates and skip slots without a fresh reading.
             if fresh_slot is None or fresh_slot[pi_slots[k]]:
@@ -390,7 +400,7 @@ def twin_episode(policies, response_tau, coefficients, fan_command, *, noise_see
                                         np.full(count, actual_fan), estimated_fan, pi_lift])
         state = state @ A.T + pulses[:, None] * B.ravel()
         actual_fan += fan_step * (command - actual_fan)
-        estimated_fan += estimate_step * (command - estimated_fan)
+        estimated_fan += estimate_step * (estimate_commands[k] - estimated_fan)
     return (history, fresh_slot) if return_fresh else history
 
 
@@ -581,7 +591,7 @@ def plant_episode(policy, fan_command, *, smooth_fan=False):
             set_allfans(ser_fan, duty, sleepTime=0.)
             # Only the estimator waits. The physical fans receive the command immediately.
             if use_fan_delay:
-                pending_duties.append((elapsed + fan_delay_s, duty))
+                pending_duties.append((elapsed + controller_delay, duty))
             else:
                 model_duty = duty
         history[k] = [lift, *state, target, pulse, duty, estimated_fan, pi_lift]
@@ -636,11 +646,11 @@ def polar_matrix(alpha, duty):
     return np.column_stack([np.ones(alpha.size), alpha, duty, duty * alpha])
 
 
-def replay_matrix(tau, fan_command, free_angles, lift_ticks):
+def replay_matrix(tau, fan_command, free_angles, lift_ticks, delay=None):
     """Polar features using predicted airflow, never the plant's hidden fan state."""
     b = dt / tau
     # A missed slot can delay a step. Replay the duty actually sent in each trial.
-    fan_command = delayed_fan_command(fan_command)
+    fan_command = delayed_fan_command(fan_command, delay)
     initial_duty = fan_command[:, :1]
     airflow = initial_duty + lfilter([0., b], [1., -(1. - b)], fan_command - initial_duty, axis=1)
     # Keep the initial reading and each new lift sample once, even if its value repeats.
@@ -715,9 +725,9 @@ def fit_polar_ridge(matrix, measured_lift, fresh=None, return_scale=None):
     return np.r_[scaled_coefficients[0] - offset @ slopes, slopes]
 
 
-def fit_polar(tau, free_angles, lift_ticks, records, return_scale, tau_fresh=None):
+def fit_polar(tau, free_angles, lift_ticks, records, return_scale, tau_fresh=None, delay=None):
     measured_lift = records[..., 0]
-    matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks)
+    matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks, delay)
     coefficients = fit_polar_ridge(matrix, measured_lift, fresh, return_scale)
     prediction = matrix @ coefficients
     if tau_fresh is not None:
@@ -729,9 +739,38 @@ def fit_polar(tau, free_angles, lift_ticks, records, return_scale, tau_fresh=Non
     return coefficients, lift_mse + assimilation_return_weight * return_mse
 
 
-def replay_losses(tau, coefficients, free_angles, lift_ticks, records, return_scale):
-    matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks)
+def replay_losses(tau, coefficients, free_angles, lift_ticks, records, return_scale, delay=None):
+    matrix, fresh = replay_matrix(tau, records[..., 6], free_angles, lift_ticks, delay)
     return assimilation_terms(matrix @ coefficients, records[..., 0], return_scale, fresh)
+
+
+def fit_airflow(free_angles, lift_ticks, records, return_scale, tau_fresh, delay):
+    """Fit tau for a fixed delay, or the delay and tau together when fit_fan_delay is on.
+
+    The delay only moves on the dt grid, so it is searched on a grid: first every 5 fan_delay_step, then every
+    fan_delay_step around the best coarse value. Each delay gets its own bounded fit of tau.
+    """
+    def best_tau(delay_):
+        result = minimize_scalar(
+            lambda tau: fit_polar(tau, free_angles, lift_ticks, records, return_scale, tau_fresh, delay_)[1],
+            bounds=tau_bounds, method='bounded')
+        return float(result.fun), float(result.x)
+
+    if not (use_fan_delay and fit_fan_delay):
+        return delay, best_tau(delay)[1]
+    on_grid = lambda values: np.unique(np.round(np.asarray(values) / dt) * dt)
+    low, high = fan_delay_bounds
+    tried = {}
+    for values in (np.arange(low, high + 1e-9, 5 * fan_delay_step), None):
+        if values is None:  # Refine around the best coarse delay.
+            center = min(tried, key=lambda key: tried[key][0])
+            values = np.arange(max(low, center - 5 * fan_delay_step), min(high, center + 5 * fan_delay_step) + 1e-9,
+                               fan_delay_step)
+        for value in on_grid(values):
+            if value not in tried:
+                tried[value] = best_tau(value)
+    best_delay = min(tried, key=lambda key: tried[key][0])
+    return float(best_delay), tried[best_delay][1]
 
 
 def lift_mse(history, lift_ticks=None, sample_times=None, *, lift_col=0, twin_fresh=None):
@@ -1032,6 +1071,7 @@ objective_scores, episode_times, episode_lift_ticks = [], [], []
 plant_dt_lqr = []  # Mean start-to-start LQR interval in seconds for each training episode.
 free_angle_records = []  # One entry per bench episode.
 tau_trials, tau_history = [0], [twin_tau]
+delay_history, delay_fits = [twin_delay], []  # Twin airflow delay after each update, and the fitted value.
 coefficient_history, coefficient_fits = [twin_coeffs.copy()], []
 candidate_pools = np.full((n_trials, n_candidates, n_controls), np.nan)
 proposal_lower = np.full((n_trials, n_controls), np.nan)
@@ -1156,37 +1196,38 @@ for trial in range(n_trials):
             last_step = np.maximum.accumulate(np.where(steps, times, -np.inf), axis=1)
             tau_fresh = (training_ticks == np.arange(len(time))) & (times < last_step + 1.5)
 
-        fitted_tau = twin_tau  # Keep tau if no fresh reading follows a step.
+        fitted_tau, fitted_delay = twin_tau, twin_delay  # Keep them if no fresh reading follows a step.
         if tau_fresh is None or tau_fresh.any():
-            fitted_tau = minimize_scalar(
-                lambda tau: fit_polar(tau, training_angles, training_ticks, training,
-                                      assimilation_return_scale, tau_fresh)[1],
-                bounds=tau_bounds, method='bounded').x
+            fitted_delay, fitted_tau = fit_airflow(training_angles, training_ticks, training,
+                                                   assimilation_return_scale, tau_fresh, twin_delay)
         fitted_coeffs, _ = fit_polar(fitted_tau, training_angles, training_ticks, training,
-                                     assimilation_return_scale)
+                                     assimilation_return_scale, delay=fitted_delay)
         old_mse, old_return = replay_losses(
             twin_tau, twin_coeffs, validation_angles, validation_ticks, validation,
-            assimilation_return_scale)
+            assimilation_return_scale, twin_delay)
         new_mse, new_return = replay_losses(
             fitted_tau, fitted_coeffs, validation_angles, validation_ticks, validation,
-            assimilation_return_scale)
+            assimilation_return_scale, fitted_delay)
         old_loss = old_mse + assimilation_return_weight * old_return
         new_loss = new_mse + assimilation_return_weight * new_return
-        previous_tau = twin_tau
+        previous_tau, previous_delay = twin_tau, twin_delay
         # A positive lift slope keeps the analytical polar inversion well defined.
         positive_slope = np.all(fitted_coeffs[1] + fitted_coeffs[3] * duties[[0, -1]] > 0.)
         if new_loss < old_loss - accept_margin and positive_slope:
             twin_tau = float(fitted_tau)
+            twin_delay = float(fitted_delay)
             twin_coeffs = fitted_coeffs.copy()
             if update_feedforward:
                 controller_tau, controller_coeffs = twin_tau, twin_coeffs
+                controller_delay = twin_delay
             # Re-score the original controllers on the updated prediction model.
             twin_bank_scores = twin_costs(selected_policies).tolist()
             twin_scores = (own_twin_scores(selected_policies, range(len(selected_policies))).tolist()
                            if random_fan else list(twin_bank_scores))
             twin_updated = True
-        print(f'Twin update after trial {trial + 1}: tau={previous_tau:.3f} -> {twin_tau:.3f} s',
-              flush=True)
+        print(f'Twin update after trial {trial + 1}: tau={previous_tau:.3f} -> {twin_tau:.3f} s'
+              + (f', delay={previous_delay:.3f} -> {twin_delay:.3f} s (fit {fitted_delay:.3f})'
+                 if use_fan_delay and fit_fan_delay else ''), flush=True)
         print(f'Validation replay RMSE {np.sqrt(old_mse):.4f} -> {np.sqrt(new_mse):.4f} gf',
               flush=True)
         if assimilation_return_weight:
@@ -1194,6 +1235,8 @@ for trial in range(n_trials):
         print('Accepted polar [a0,a1,a2,a3]:', np.round(twin_coeffs, 4), flush=True)
         tau_trials.append(trial + 1)
         tau_history.append(twin_tau)
+        delay_history.append(twin_delay)
+        delay_fits.append(fitted_delay)
         coefficient_history.append(twin_coeffs.copy())
         coefficient_fits.append(fitted_coeffs.copy())
         updates.append([trial + 1, previous_tau, fitted_tau, twin_tau,
@@ -1378,6 +1421,8 @@ np.savez_compressed(
     candidate_pools=candidate_pools, candidate_twin_scores=candidate_twin_scores,
     proposal_lower=proposal_lower, proposal_upper=proposal_upper, expected_improvement=ei_history,
     use_fan_delay=use_fan_delay, fan_delay_s=fan_delay_s,
+    fit_fan_delay=fit_fan_delay, fan_delay_bounds=fan_delay_bounds, fan_delay_step=fan_delay_step,
+    twin_delay=twin_delay, controller_delay=controller_delay, delay_history=delay_history, delay_fits=delay_fits,
     initial_tau=initial_tau, initial_coeffs=initial_coeffs, twin_tau=twin_tau, twin_coeffs=twin_coeffs,
     controller_tau=controller_tau, controller_coeffs=controller_coeffs,
     controller_tau_history=controller_tau_history, controller_coeff_history=controller_coeff_history,
