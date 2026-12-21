@@ -110,6 +110,8 @@ assert isinstance(n_per_trial, int) and n_per_trial >= 1
 confirm_shuffle = True  # Repeats run in rounds (one episode per candidate per round). True: random order inside each round, never the same position twice in a row. False: fixed posterior-rank order.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
+use_integral = True  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
+fixed_ki     = 0.    # Ki (deg/s) of every policy when use_integral is False.
 
 theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of this test.
 measurement_std  = sigma / np.sqrt(2. * theta)
@@ -775,6 +777,8 @@ def trial_cost(histories, lift_ticks, sample_times):
 def gain_penalty(policies):
     gains = np.asarray(policies)[..., pi_columns]
     proximity = np.maximum(1. - gains / gain_edge_widths, 0.)
+    if not use_integral:
+        proximity[..., 1] = 0.  # A fixed Ki is not a choice of the search.
     return gain_edge_weight * np.sum(proximity**2, axis=-1)
 
 
@@ -815,6 +819,20 @@ else:
                          coefficient_scales, control_span[2:]]
 
 
+ki_column = pi_columns.start + 1  # Column of Ki in both the control and the policy vectors.
+if not use_integral:
+    print(f'Integral action removed: Ki = {fixed_ki:g} in every policy, the search optimises '
+          f'{", ".join(name for j, name in enumerate(control_names) if j != ki_column)} only.', flush=True)
+
+
+def fix_integral(controls):
+    """Hold Ki at fixed_ki when the integral action is removed. Returns a copy."""
+    controls = np.array(controls, dtype=float)
+    if not use_integral:
+        controls[..., ki_column] = fixed_ki
+    return controls
+
+
 def pack_policies(controls, controller_tau, controller_coeffs):
     """Include the controller model in the archive only for the original law."""
     controls = np.atleast_2d(controls)
@@ -835,7 +853,7 @@ def new_candidates(lo, hi, generator):
         start = 4 + 8 * j
         points[start:start + 4, j] = lo[j]
         points[start + 4:start + 8, j] = hi[j]
-    return points
+    return fix_integral(points)
 
 
 def twin_costs(policies):
@@ -923,7 +941,7 @@ if use_affine_feedforward:
 if optimize_r:
     baseline_controls = np.r_[baseline_controls, np.log10(np.clip(lqr_pulse_weight, *r_bounds))]
 initial_unit = qmc.LatinHypercube(d=n_controls, seed=7 + run_seed).random(n_initial - 1)
-initial_controls = np.vstack([baseline_controls, lower + initial_unit * control_span])
+initial_controls = fix_integral(np.vstack([baseline_controls, lower + initial_unit * control_span]))
 
 # %% Hardware setup and plant trials
 ser_encoder = serial.Serial(encoder_port, 115200, timeout=1)
@@ -1254,6 +1272,7 @@ np.savez_compressed(
     selected_gains=selected, best_gains=best_gains, best_r=best_r,
     policy_offset=policy_offset, policy_scale=policy_scale,
     gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
+    use_integral=use_integral, fixed_ki=fixed_ki,
     fresh_lift_cost=True, use_filtered_lift_cost=use_filtered_lift_cost,
     use_binned_cost=use_binned_cost, cost_bin=cost_bin, pulse_weight=pulse_weight,
     n_per_trial=n_per_trial, pool_trial_lift=pool_trial_lift, trial_episode_costs=trial_episode_costs,

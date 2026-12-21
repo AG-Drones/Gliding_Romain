@@ -18,7 +18,7 @@ else:
 
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261210_100822.npz' # 100822# '174701.npz' #171446.npz
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261208_174701.npz' # 100822# '174701.npz' #171446.npz
-recording = HERE / 'data' / '2.npz' # 100822# '174701.npz' #171446.npz
+recording = HERE / 'data' / '3.npz' # 100822# '174701.npz' #171446.npz
 legacy_lift_filter_alpha = 0.5  # New measurement weight for recordings without filter settings.
 calibration_data = None  # Set to a Path to override the calibration data directory.
 calibration_basis = 'lc_reduced'  # Same basis as the bench script.
@@ -393,6 +393,51 @@ ax_error.legend(loc='upper right', fontsize=9)
 for axis in (ax, ax_error):
     axis.grid(True, alpha=0.3)
 save(fig, 'policy_lift_averaged_trial.png')
+
+# %% Best gains: lift of every episode of the selected trial and their mean
+# Each episode only has fresh readings at its own ticks, so every episode is interpolated linearly onto the control
+# grid between its readings before averaging. The mean is plotted only where all episodes have readings.
+best_ids = np.flatnonzero(pool_owner == best_trial)
+episode_grid = []
+fig, (ax, ax_spread) = plt.subplots(2, 1, figsize=(12, 7), sharex=True, constrained_layout=True,
+                                    gridspec_kw={'height_ratios': [3, 1.3]})
+fig.suptitle(f'Lift of the {len(best_ids)} episode{"s" * (len(best_ids) > 1)} of the selected gains\n{policy_label}')
+for k, j in enumerate(best_ids):
+    keep = pool_ticks[j] == control_ticks  # A held reading is not a new measurement.
+    t, y = pool_times[j][keep], pool_episodes[j][keep, lift_col]
+    ax.plot(t, y, '.-', color=f'C{2 + k}', markersize=2.5, linewidth=0.8, alpha=0.7,
+            label=f'Episode {k + 1} ({keep.sum()} readings)')
+    episode_grid.append(np.where((control_time >= t[0]) & (control_time <= t[-1]),
+                                 np.interp(control_time, t, y), np.nan))
+episode_grid = np.array(episode_grid)
+mean_lift = np.mean(episode_grid, axis=0)
+if len(best_ids) > 1:
+    ax.plot(control_time, mean_lift, color='C1', linewidth=2.2, label=f'Mean of the {len(best_ids)} episodes')
+else:
+    print('This recording has one plant episode per trial: the mean lift is that episode.')
+ax.plot(control_time, reference, 'k--', linewidth=1.8, label='Imposed lift reference')
+ax.set(ylabel='Lift (gf)', xlim=(control_time[0], control_time[-1] + data['dt'].item()))
+fan_ax = ax.twinx()
+fan_ax.step(control_time, data['fan_command'], where='post', color='C4', linestyle='-.',
+            linewidth=1.5, label='Fan command')
+fan_ax.set_ylim(fan_limits)
+fan_ax.set_ylabel('Fan duty (%)', color='C4')
+fan_ax.tick_params(axis='y', colors='C4')
+fan_ax.legend(handles=[*ax.lines, *fan_ax.lines], ncol=3, fontsize=9, columnspacing=1.2)
+mean_error = mean_lift - reference
+ax_spread.plot(control_time, mean_error, color='C1', linewidth=1.5, label='Mean lift - reference')
+if len(best_ids) > 1:
+    spread = np.std(episode_grid, axis=0, ddof=1)
+    ax_spread.fill_between(control_time, mean_error - spread, mean_error + spread, color='C1', alpha=0.25,
+                           linewidth=0, label='± std between episodes')
+    print(f'Selected gains: RMS of (mean lift - reference) {np.sqrt(np.nanmean(mean_error**2)):.2f} gf, '
+          f'RMS std between episodes {np.sqrt(np.nanmean(spread**2)):.2f} gf.')
+ax_spread.axhline(0., color='k', linewidth=0.8)
+ax_spread.set(xlabel='Nominal control time (s)', ylabel='Error (gf)')
+ax_spread.legend(loc='upper right', fontsize=9, ncol=2)
+for axis in (ax, ax_spread):
+    axis.grid(True, alpha=0.3)
+save(fig, 'policy_lift_best_episodes.png')
 
 # %% Saved surrogate slice and measured plant cost map
 plot_gains = data['plot_gains']
