@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 EXPERIMENT_DIR = HERE.parent
 TWIN_DIR = EXPERIMENT_DIR.parent / 'SIMULATION' / 'TWIN2'
 sys.path[:0] = [str(EXPERIMENT_DIR), str(TWIN_DIR)]
+sys.path.append(str(HERE))  # Last, so the sandbox only adds gp_surrogate and never shadows TWIN2 or TOOLBOX.
 
 from TOOLBOX.ENCODER.encoder import get_positionDegree
 from TOOLBOX.FAN_ARRAY.fan import set_allfans, stop_fan, stop_smoothfan
@@ -33,7 +34,7 @@ from TOOLBOX.LOAD_CELLS.calibration import setup_and_reset_balance
 from TOOLBOX.UTILS.utils import loadPolarData, rawToForce
 from controller import LiftPI, pulse_command, wing_model
 from lift_reference import lift_reference
-from return_surrogate import fit_calibrated_gp
+from gp_surrogate import fit_calibrated_gp  # TWIN2's return_surrogate with optional noise and length floors.
 from validation_fan import fan_disturbance
 
 
@@ -73,6 +74,11 @@ ard_max_half_width, ard_face_margin = 0.5, 0.2
 gp_only             = False
 use_gp_correction   = True
 alpha_gp            = 0.5
+gp_noise_floor      = True   # Lower bound on the GP noise: the variance of the trial cost estimated from its n_per_trial
+                             # repetitions (leave-one-episode-out jackknife), averaged over the tested trials.
+gp_noise_floor_factor = 1.   # Multiplies that estimate. The repetitions share their gust, so it covers sensor noise only.
+gp_length_bounds    = (0.5, 10.)  # Bounds of the GP length multiplier (TWIN2 uses (0.1, 10.)). The lower bound keeps the
+                                  # cost smooth on the scale of the spacing between tested policies.
 gp_likelihood_steps = 2  # Set above zero to fit the GP likelihood and affine trend.
 run_seed = 0
 rng = np.random.default_rng(7 + run_seed)
@@ -106,16 +112,19 @@ use_filtered_lift_cost = True  # True scores the PI filtered lift on both plant 
 alpha_cost          = 2.
 pulse_switch_weight = 1.
 use_binned_cost = True  # Score the lift error averaged in cost_bin windows instead of the raw squared error.
-cost_bin        = 0.5   # s. Low-pass on the error: hides sensor noise, but the cost no longer resolves responses faster than this.
-pulse_weight    = 0.05  # gf^2 per motor pulse per episode. Prices the lift ripple that actuation adds to the reading (about 0.26 in the raw cost).
+cost_bin        = 0.2   # s. Low-pass on the error: hides sensor noise, but the cost no longer resolves responses faster than this.
+pulse_weight    = 0.01  # gf^2 per motor pulse per episode. Prices the lift ripple that actuation adds to the reading (about 0.26 in the raw cost).
 confirm_top, confirm_repeats = 4, 3  # Extra bench episodes on the best posterior candidates before validation. 0 disables.
+validation_repeats = 3       # Bench episodes per validated policy and validation gust. Their lift is pooled like a trial.
+validation_random_gusts = 2  # Fixed random step gusts added to the smooth validation profile (0: smooth profile only).
+validation_gust_seed = 1000  # Independent of run_seed: every run and every method is validated on the same gusts.
 n_per_trial = 3  # Bench episodes run for every tested policy. The trial cost is computed on their average.
 pool_trial_lift = True  # Tracking term of the trial cost: the lift readings of all n_per_trial episodes are averaged in each cost_bin window before squaring (lower noise floor and scatter). False: mean of the per-episode costs. Needs use_binned_cost.
 assert isinstance(n_per_trial, int) and n_per_trial >= 1
 confirm_shuffle = True  # Repeats run in rounds (one episode per candidate per round). True: random order inside each round, never the same position twice in a row. False: fixed posterior-rank order.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
-use_integral = False  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
+use_integral = True  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
 fixed_ki     = 0.    # Ki (deg/s) of every policy when use_integral is False.
 
 theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of this test.
@@ -191,6 +200,10 @@ if random_fan:
     prediction_fans = [random_fan_profile(np.random.default_rng([run_seed, 14, b])) for b in range(random_fan_bank)]
 else:
     trial_fans, confirmation_fans, prediction_fans = [fan] * n_trials, [fan] * confirm_repeats, [fan]
+
+# Fixed validation benchmark: the smooth profile, then random step gusts drawn with the random_fan rules.
+validation_profiles = [validation_profile] + [random_fan_profile(np.random.default_rng([validation_gust_seed, v]))
+                                              for v in range(validation_random_gusts)]
 
 
 class RateAwareLiftPI(LiftPI):
@@ -1005,6 +1018,25 @@ def ard_region(center, length_scales, expansion, incumbent):
     return lo, hi, expansion
 
 
+def trial_noise_variance(histories, lift_ticks, sample_times):
+    """Variance of the trial cost of one policy, from its repeated episodes (jackknife). NaN with one episode."""
+    n = len(histories)
+    if n < 2:
+        return np.nan
+    left_out = np.array([trial_cost([h for j, h in enumerate(histories) if j != i],
+                                    [k for j, k in enumerate(lift_ticks) if j != i],
+                                    [t for j, t in enumerate(sample_times) if j != i]) for i in range(n)])
+    return float((n - 1) / n * np.sum((left_out - left_out.mean())**2))
+
+
+def current_noise_floor():
+    """GP noise floor in cost units, or None when it is off or no trial has repetitions yet."""
+    values = np.asarray(trial_noise_vars, dtype=float)
+    if not gp_noise_floor or not np.isfinite(values).any():
+        return None
+    return gp_noise_floor_factor * float(np.nanmean(values))
+
+
 def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     training_inputs = (policies - policy_offset) / policy_scale
     if gp_only:
@@ -1031,7 +1063,8 @@ def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     length_scales[control_columns] = ard_lengths
     predict_components, hyperparameters = fit_calibrated_gp(
         training_inputs, measured_scores, training_twin_scores,
-        length_scales, alpha_gp, gp_likelihood_steps)
+        length_scales, alpha_gp, gp_likelihood_steps,
+        noise_floor=current_noise_floor(), length_bounds=gp_length_bounds)
 
     def predict(points, virtual_scores):
         inputs = (points - policy_offset) / policy_scale
@@ -1079,6 +1112,8 @@ proposal_upper = np.full_like(proposal_lower, np.nan)
 candidate_twin_scores = np.full((n_trials, n_candidates), np.nan)
 ei_history = np.full((n_trials, n_candidates), np.nan)
 gp_hyperparameter_history = np.full((n_trials, 3), np.nan)
+trial_noise_vars = []  # Jackknife variance of each trial cost (NaN with one episode per trial).
+gp_noise_floor_history = np.full(n_trials, np.nan)  # Noise floor (cost units, as a std) of the GP fitted at each trial.
 tracking_rmse = np.empty(n_trials)
 trial_episode_costs = np.empty((n_trials, n_per_trial))
 trial_taus = np.zeros(n_trials)
@@ -1101,6 +1136,8 @@ for trial in range(n_trials):
         archive = np.asarray(selected_policies)
         predict, hyperparameters = fit_surrogate(archive, np.asarray(measured_scores), twin_scores, ard_lengths)
         gp_hyperparameter_history[trial] = hyperparameters
+        floor = current_noise_floor()
+        gp_noise_floor_history[trial] = np.nan if floor is None else np.sqrt(floor)
         archive_mean, _ = predict(archive, twin_bank_scores)
         archive_objective = archive_mean + gain_penalty(archive)
         incumbent = int(np.argmin(archive_objective))
@@ -1159,6 +1196,7 @@ for trial in range(n_trials):
     selected_policies.append(policy.copy())
     episodes.append(record)
     trial_episode_costs[trial] = [score(r, k, t) for r, k, t in zip(trial_records, trial_ticks, trial_times)]
+    trial_noise_vars.append(trial_noise_variance(trial_records, trial_ticks, trial_times))
     measured_scores.append(trial_cost(trial_records, trial_ticks, trial_times))
     tracking_rmse[trial] = np.sqrt(np.mean([lift_mse(r, k, t)
                                             for r, k, t in zip(trial_records, trial_ticks, trial_times)]))
@@ -1330,13 +1368,27 @@ else:
     controller_tau_history = selected_policies[:, 2]
     controller_coeff_history = selected_policies[:, 3:7]
 
-print(f'Validating the baseline and {best_section}-selected policy', flush=True)
+print(f'Validating the baseline and {best_section}-selected policy on {len(validation_profiles)} gusts, '
+      f'{validation_repeats} episodes each', flush=True)
+# Every gust is run validation_repeats times per policy. Within each repeat the two policies run back to back in a
+# random order, so a slow drift of the bench affects both alike.
+validation_policies = [selected_policies[0], best_policy]
+validation_rng = np.random.default_rng([run_seed, 12])
+validation_runs = [[[None] * validation_repeats for _ in validation_profiles] for _ in validation_policies]
+validation_order = []
+for v, profile in enumerate(validation_profiles):
+    for repeat in range(validation_repeats):
+        order = validation_rng.permutation(len(validation_policies))
+        validation_order.append([v, repeat, *order])
+        for p in order:
+            record, record_time, record_ticks, record_dt_lqr = plant_episode(validation_policies[p], profile,
+                                                                             smooth_fan=v == 0)
+            validation_runs[p][v][repeat] = (record, record_time, record_ticks, record_dt_lqr, last_pi_integral)
+# Legacy names: the first episode of each policy on the smooth profile.
 (baseline_validation, baseline_validation_time, baseline_validation_lift_ticks,
- baseline_validation_dt_lqr) = plant_episode(selected_policies[0], validation_profile, smooth_fan=True)
-baseline_validation_integral = last_pi_integral
+ baseline_validation_dt_lqr, baseline_validation_integral) = validation_runs[0][0][0]
 (best_validation, best_validation_time, best_validation_lift_ticks,
- best_validation_dt_lqr) = plant_episode(best_policy, validation_profile, smooth_fan=True)
-best_validation_integral = last_pi_integral
+ best_validation_dt_lqr, best_validation_integral) = validation_runs[1][0][0]
 lc_pool.shutdown()
 ser_encoder.close()
 ser_fan.close()
@@ -1365,9 +1417,32 @@ print(f'Training cost {measured_scores[0]:.3f} -> {measured_scores[best_trial]:.
 validation_records = np.stack([baseline_validation, best_validation])
 validation_lift_ticks = np.stack([baseline_validation_lift_ticks, best_validation_lift_ticks])
 validation_times = np.stack([baseline_validation_time, best_validation_time])
-validation_costs = score(validation_records, validation_lift_ticks, validation_times)
 validation_rmse = np.sqrt(lift_mse(validation_records, validation_lift_ticks, validation_times))
-print(f'Validation cost {validation_costs[0]:.3f} -> {validation_costs[1]:.3f}')
+# Benchmark costs, per policy and gust: the trial cost of its repeats (pooled lift), and the tracking term alone.
+validation_all_records = np.array([[[run[0] for run in gust] for gust in policy] for policy in validation_runs])
+validation_all_times = np.array([[[run[1] for run in gust] for gust in policy] for policy in validation_runs])
+validation_all_ticks = np.array([[[run[2] for run in gust] for gust in policy] for policy in validation_runs])
+validation_all_integrals = np.array([[[run[4] for run in gust] for gust in policy] for policy in validation_runs])
+validation_all_dt_lqr = np.array([[[run[3] for run in gust] for gust in policy] for policy in validation_runs])
+validation_costs = np.array([[trial_cost(records, ticks, times) for records, ticks, times
+                              in zip(validation_all_records[p], validation_all_ticks[p], validation_all_times[p])]
+                             for p in range(len(validation_policies))])
+validation_tracking = np.array([[pooled_tracking_mse(records, ticks, times) if pool_trial_lift
+                                 else np.mean(tracking_mse(records, ticks, times))
+                                 for records, ticks, times
+                                 in zip(validation_all_records[p], validation_all_ticks[p], validation_all_times[p])]
+                                for p in range(len(validation_policies))])
+validation_episode_costs = score(validation_all_records.reshape(-1, *validation_all_records.shape[-2:]),
+                                 validation_all_ticks.reshape(-1, validation_all_ticks.shape[-1]),
+                                 validation_all_times.reshape(-1, validation_all_times.shape[-1])
+                                 ).reshape(validation_all_records.shape[:3])
+validation_pulses = np.abs(validation_all_records[..., 5]).sum(axis=-1).mean(axis=-1)
+for v in range(len(validation_profiles)):
+    name = 'smooth profile' if v == 0 else f'random gust {v}'
+    print(f'Validation {name}: cost {validation_costs[0, v]:.2f} -> {validation_costs[1, v]:.2f}, '
+          f'tracking {validation_tracking[0, v]:.2f} -> {validation_tracking[1, v]:.2f}, '
+          f'pulses/episode {validation_pulses[0, v]:.0f} -> {validation_pulses[1, v]:.0f}')
+print(f'Validation cost (mean over gusts) {validation_costs[0].mean():.3f} -> {validation_costs[1].mean():.3f}')
 print(f'Tracking RMSE: training {tracking_rmse[0]:.3f} -> {tracking_rmse[best_trial]:.3f} gf; '
       f'validation {validation_rmse[0]:.3f} -> {validation_rmse[1]:.3f} gf')
 
@@ -1411,6 +1486,14 @@ np.savez_compressed(
     confirmation_costs=np.asarray(confirmation_costs, dtype=float).reshape(len(confirmation_trials), confirm_repeats if confirm_top else 0),
     confirmation_order=np.asarray(confirmation_order, dtype=int).reshape(confirm_repeats if confirm_top else 0, len(confirmation_trials)),
     tracking_rmse=tracking_rmse, validation_rmse=validation_rmse,
+    validation_repeats=validation_repeats, validation_random_gusts=validation_random_gusts,
+    validation_gust_seed=validation_gust_seed, validation_profiles=np.asarray(validation_profiles, dtype=float),
+    validation_costs=validation_costs, validation_tracking=validation_tracking,
+    validation_episode_costs=validation_episode_costs, validation_pulses=validation_pulses,
+    validation_order=np.asarray(validation_order, dtype=int),
+    validation_all_records=validation_all_records, validation_all_times=validation_all_times,
+    validation_all_ticks=validation_all_ticks, validation_all_integrals=validation_all_integrals,
+    validation_all_dt_lqr=validation_all_dt_lqr,
     best_trial=best_trial, best_section=best_section, measured_scores=measured_scores,
     posterior_objectives=posterior_objectives,
     objective_scores=objective_scores, twin_scores=twin_scores,
@@ -1450,6 +1533,8 @@ np.savez_compressed(
     alpha_gp=alpha_gp, gp_likelihood_steps=gp_likelihood_steps,
     feedforward=feedforward, assimilation_return_weight=assimilation_return_weight,
     gp_hyperparameter_history=gp_hyperparameter_history, final_gp_hyperparameters=final_gp_hyperparameters,
+    gp_noise_floor=gp_noise_floor, gp_noise_floor_factor=gp_noise_floor_factor, gp_length_bounds=gp_length_bounds,
+    trial_noise_vars=np.asarray(trial_noise_vars, dtype=float), gp_noise_floor_history=gp_noise_floor_history,
     gp_hyperparameter_names=['signal_std', 'length_multiplier', 'episode_noise_std'],
     plot_gains=plot_gains, plot_policies=plot_policies, plot_twin_scores=plot_twin_scores,
     surrogate_mean=mean, surrogate_objective_mean=plot_objective_mean, surrogate_std=std,
