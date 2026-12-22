@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+backup/
+copy_1211/
+
+# Generated rollout archives; keep the input calibration data.
+*.npz
+!polar.npz

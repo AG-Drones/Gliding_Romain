@@ -18,7 +18,7 @@ else:
 
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261210_100822.npz' # 100822# '174701.npz' #171446.npz
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261208_174701.npz' # 100822# '174701.npz' #171446.npz
-recording = HERE / 'data' / '6_Kp.npz' # 100822# '174701.npz' #171446.npz
+recording = HERE / 'data' / '7_lowpulsepenalty.npz' # 100822# '174701.npz' #171446.npz
 legacy_lift_filter_alpha = 0.5  # New measurement weight for recordings without filter settings.
 calibration_data = None  # Set to a Path to override the calibration data directory.
 calibration_basis = 'lc_reduced'  # Same basis as the bench script.
@@ -806,6 +806,195 @@ if 'plant_dt_lqr' in data:
     save(fig, 'policy_plant_dt_lqr.png')
 else:
     print('Skipping the LQR timing plot because this recording has no plant_dt_lqr data.')
+
+# %% Figure A - Predicted cost before each trial
+def replay_training_scores(stage, count, polars):
+    """Rebuild the overwritten twin costs on each earlier policy's own fan profile."""
+    from collections import deque
+    from scipy.linalg import solve_discrete_are
+    from SIMULATION.TWIN2.controller import wing_model
+
+    dt = float(data['dt'])
+    ticks = data['pi_ticks']
+    intervals = np.r_[data['pi_dt'], np.diff(ticks) * dt]
+    lqr_steps = round(float(data['lqr_dt']) / dt)
+    motor_step, limit = np.deg2rad([360. / 1600, 15.])
+    A, B = wing_model(dt, motor_step)
+    profiles = data['trial_fans'][:count]
+    policies = data['selected_policies'][:count]
+    kappa, zeta, kp, ki = policies[:, :4].T
+    zeta, kp, ki = np.deg2rad([zeta, kp, ki])
+
+    # The bench uses the calibration polar for the starting pitch and the LQR gain.
+    angles = np.deg2rad(polars[0][0])
+    table = np.array([np.interp(angles, np.deg2rad(pitch), lift) for pitch, lift in polars])
+    trim = float(data['initial_state'][0])
+    nominal = data['fan_command'][0]
+
+    def calibration_lift(angle):
+        return np.interp(nominal, duties, [np.interp(angle, angles, row) for row in table])
+
+    slope = (calibration_lift(trim + 1e-4) - calibration_lift(trim - 1e-4)) / 2e-4
+    Q = np.diag([10. * (slope / 40.)**2, 0.05 / np.deg2rad(50.)**2, 0.05 / np.deg2rad(12.)**2])
+    R = np.array([[data['lqr_pulse_weight']]])
+    Ad = np.linalg.matrix_power(A, lqr_steps)
+    Bd = np.linalg.matrix_power(A, lqr_steps - 1) @ B
+    P = solve_discrete_are(Ad, Bd, Q, R)
+    gain = np.linalg.solve(R + Bd.T @ P @ Bd, Bd.T @ P @ Ad).ravel()
+    initial_lift = np.array([np.interp(profiles[:, 0], duties, row) for row in table.T])
+    start = np.clip([np.interp(reference[0], row, angles) for row in initial_lift.T], -limit, limit)
+
+    def delayed(delay):
+        offset = round(float(delay) / dt) if data['use_fan_delay'] else 0
+        return profiles[:, np.maximum(0, np.arange(len(control_time)) - offset)]
+
+    plant_command = delayed(data['delay_history'][stage])
+    controller_command = delayed(data['controller_delay'])
+    a0, a1, a2, a3 = coefficients[stage]
+    c0, c1, c2, c3 = data['initial_coeffs']
+    bins = np.floor(control_time[ticks] / data['cost_bin']).astype(int)
+    starts = np.flatnonzero(np.diff(bins, prepend=-1))
+    costs = []
+    for repeat in range(int(data['N_MC']) if data['use_twin_noise'] else 1):
+        # Same noise and missed readings for all policies, in the same order as twin_episode.
+        seed = [int(data['run_seed']), 4, repeat] if data['use_twin_noise'] else 0
+        rng = np.random.default_rng(seed)
+        noise = np.zeros(len(control_time))
+        if data['use_twin_noise']:
+            noise = rng.normal(data['mu'], data['measurement_std'], len(control_time))
+        read = np.ones(len(ticks), dtype=bool)
+        if data['use_twin_read_gaps']:
+            pmf = data['twin_read_gap_pmf']
+            slots = np.r_[0, np.cumsum(rng.choice(len(pmf), len(ticks), p=pmf) + 1)]
+            read[:] = False
+            read[slots[slots < len(ticks)]] = True
+
+        fan = profiles[:, 0].astype(float)
+        estimate = fan.copy()
+        state = np.column_stack([start, np.zeros(count), start])
+        target, integral = start.copy(), np.zeros(count)
+        recent = deque(maxlen=int(data['pi_fac']))
+        errors = np.zeros((len(ticks), count))
+        targets = np.empty_like(errors)
+        pulses = np.zeros((len(control_time[::lqr_steps]), count))
+        j = 0
+        for k, ref in enumerate(reference):
+            if j < len(ticks) and k == ticks[j]:
+                if read[j]:
+                    lift = a0 + a1 * state[:, 0] + a2 * fan + a3 * fan * state[:, 0] + noise[k]
+                    errors[j] = lift - ref
+                    recent.append(lift)
+                    filtered = np.mean(recent, axis=0)
+                error = (ref - filtered) / 40.
+                inverse = (ref - c0 - c2 * estimate) / (c1 + c3 * estimate)
+                proportional = np.clip(kappa * inverse + zeta, -limit, limit) + kp * error
+                candidate = np.clip(integral + intervals[j] * error, -2., 2.)
+                raw = proportional + ki * candidate
+                step = data['pi_rate_limit'] * intervals[j]
+                low, high = np.maximum(-limit, target - step), np.minimum(limit, target + step)
+                freeze = (raw - np.clip(raw, low, high)) * ki * (candidate - integral) > 0.
+                integral = np.where(freeze, integral, candidate)
+                target = np.clip(proportional + ki * integral, low, high)
+                targets[j] = target
+                j += 1
+
+            if k % lqr_steps == 0:
+                raw = -np.sum((state - np.column_stack([target, np.zeros(count), target])) * gain, axis=1)
+                low = np.maximum(-1, np.ceil((-limit - state[:, 2]) / motor_step - 1e-10))
+                high = np.minimum(1, np.floor((limit - state[:, 2]) / motor_step + 1e-10))
+                pulse = np.clip(np.clip(np.rint(raw), low, high), -1, 1)
+                pulse[(np.abs(state[:, 0]) >= limit) & (pulse * state[:, 0] > 0.)] = 0.
+                pulses[k // lqr_steps] = pulse
+                state = state @ A.T + pulse[:, None] * B.ravel()
+            else:
+                state = state @ A.T
+            fan += dt / tau_history[stage] * (plant_command[:, k] - fan)
+            estimate += dt / data['initial_tau'] * (controller_command[:, k] - estimate)
+
+        # The twin scores fresh raw lift in windows, then averages costs across repeats.
+        samples = np.add.reduceat(read, starts)
+        used = samples > 0
+        mean_error = np.add.reduceat(errors, starts, axis=0)[used] / samples[used, None]
+        costs.append(np.mean(mean_error**2, axis=0)
+                     + data['alpha_cost'] * np.mean(np.diff(np.rad2deg(targets), axis=0)**2, axis=0)
+                     + data['pulse_switch_weight'] * np.mean(np.diff(pulses, axis=0)**2, axis=0)
+                     + data['pulse_weight'] * np.sum(np.abs(pulses), axis=0))
+    return np.mean(costs, axis=0)
+
+
+def predictions_before_trials(indices):
+    from gp_surrogate import fit_calibrated_gp
+
+    x = (data['selected_policies'] - data['policy_offset']) / data['policy_scale']
+    measured = data['measured_scores']
+    trend = np.empty(len(indices))
+    combined = np.empty(len(indices))
+    lengths = np.full(x.shape[1], float(data['initial_length_scale']))
+    stages = np.searchsorted(tau_trials, indices, side='right') - 1
+    polars = load_lift_polars() if np.any(stages < len(tau_trials) - 1) else None
+
+    for stage in np.unique(stages):
+        rows = np.flatnonzero(stages == stage)
+        # Only the last version of the twin's training scores survives in the NPZ.
+        training = (data['twin_scores'] if stage == len(tau_trials) - 1 else
+                    replay_training_scores(stage, indices[rows[-1]], polars))
+        for row in rows:
+            i = indices[row]  # Number of completed trials when this policy was selected.
+            floor = data['gp_noise_floor_history'][i]
+            predict, fitted = fit_calibrated_gp(
+                x[:i], measured[:i], training[:i], lengths, float(data['alpha_gp']),
+                int(data['gp_likelihood_steps']), noise_floor=floor**2 if np.isfinite(floor) else None,
+                length_bounds=tuple(data['gp_length_bounds']))
+            if not np.allclose(fitted, data['gp_hyperparameter_history'][i], rtol=1e-4, atol=1e-6):
+                print(f'Skipping Figure A because the replay differs from the saved GP at trial {i + 1}.')
+                return None
+
+            # Candidates were evaluated on the shared fan bank, before the bench trial.
+            chosen = np.argmax(data['expected_improvement'][i])
+            virtual = data['candidate_twin_scores'][i, chosen]
+            twin, correction, _ = predict(x[i:i + 1], np.array([virtual]))
+            trend[row] = twin[0]
+            combined[row] = twin[0] + correction[0]
+    return trend, combined
+
+
+# Replay the affine, rate-limited PI experiment with a fixed inverse and binned costs.
+if (not gp_only and data['use_gp_correction'] and affine and not optimize_r
+        and not data.get('ard_active', False) and not data.get('update_feedforward', False)
+        and data.get('feedforward', True) and data.get('use_rate_aware_pi', False)
+        and data.get('use_pi_average', False) and data.get('use_binned_cost', False)
+        and calibration_data is not None and 'gp_noise_floor_history' in data
+        and 'candidate_twin_scores' in data and 'trial_fans' in data
+        and 'delay_history' in data and 'twin_read_gap_pmf' in data
+        and len(trials) > int(data['n_initial'])):
+    for folder in (str(HERE), str(HERE.parents[1])):
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+
+    forecast_indices = np.arange(int(data['n_initial']), len(trials))
+    predictions = predictions_before_trials(forecast_indices)
+    if predictions is not None:
+        twin_trend, twin_gp = predictions
+        forecast_trials = trials[forecast_indices]
+        measured_cost = data['measured_scores'][forecast_indices]
+        fig, ax = plt.subplots(figsize=(12, 4.5), constrained_layout=True)
+        ax.plot(forecast_trials, measured_cost, 'o-', color='#192e42', lw=1, ms=4.8, label='Measured')
+        ax.plot(forecast_trials, twin_trend, '--', color='#105991', lw=1.5,
+                label='Calibrated twin in joint fit')
+        ax.plot(forecast_trials, twin_gp, 'o-', color='#b24a1f', lw=1.1, ms=5.5,
+                mfc='white', mew=1.6, label='Twin + GP')
+        correction = twin_gp - twin_trend
+        largest = np.argmax(np.abs(correction))
+        ax.annotate(f'GP correction {correction[largest]:+.2f}',
+                    xy=(forecast_trials[largest], twin_gp[largest]),
+                    xytext=(12, -38), textcoords='offset points', color='#b24a1f',
+                    arrowprops=dict(arrowstyle='->', color='#b24a1f'))
+        ax.set_title('A    Predicted cost before each trial', loc='left', weight='bold')
+        ax.set(xlabel='Trial', ylabel='Trial cost', xticks=forecast_trials)
+        ax.margins(x=0.025, y=0.22)
+        ax.grid(axis='y', alpha=0.3)
+        ax.legend(loc='lower right', ncol=3, frameon=False)
+        save(fig, 'policy_predicted_cost_before_trial.png')
 
 # %% Show figures
 print(f'Plots are saved to {output_dir}')

@@ -54,7 +54,7 @@ pi_dt = base_pi_dt / pi_multiplier
 lqr_steps = round(lqr_dt / dt)
 use_lift_filter   = True  # Exponential PI filter when use_pi_average is False.
 lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential average.
-n_initial, n_trials = 6, 20
+n_initial, n_trials = 6, 22
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
 gain_bounds      = np.array([[0., 10.], [0., 70.]])
@@ -130,7 +130,7 @@ fixed_ki     = 0.    # Ki (deg/s) of every policy when use_integral is False.
 theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of this test.
 measurement_std  = sigma / np.sqrt(2. * theta)
 use_twin_noise = True  # Simulated lift only. The bench already measures noisy lift.
-N_MC = 5  # Number of noisy twin rollouts per policy.
+N_MC = 5  # Monte Carlo trials per policy, each with n_per_trial episodes when pooling lift.
 random_fan = True  # True: every trial runs its own random step disturbance (its n_per_trial episodes share it), and the search minimises the expected cost over such disturbances.
 random_fan_range = (35, 50)     # Duty bounds (%) of every level.
 random_fan_steps = (1, 6)       # Number of duty changes per episode, drawn uniformly in this range (inclusive).
@@ -956,31 +956,53 @@ def new_candidates(lo, hi, generator):
     return fix_integral(points)
 
 
+def twin_trial_costs(policies, profile, noise_seed):
+    """Score one simulated trial per policy, pooling fresh lift errors as in trial_cost."""
+    episodes = n_per_trial if pool_trial_lift and use_binned_cost else 1
+    errors, bins, actuation = [], [], []
+    for episode in range(episodes):
+        # Independent episodes on the same fan profile, with shared noise across policies.
+        seed = noise_seed if episode == 0 else [*noise_seed, 0, episode]
+        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, profile,
+                                      noise_seed=seed, return_fresh=True)
+        cost = score(history, twin_fresh=fresh)
+        if episodes == 1:
+            return cost
+
+        actuation.append(cost - tracking_mse(history, twin_fresh=fresh))
+        ticks = pi_ticks if fresh is None else pi_ticks[fresh]
+        errors.append(history[:, ticks, 0] - reference[ticks])
+        bins.append(np.floor(time[ticks] / cost_bin).astype(int))
+
+    # Count each fresh reading once, even when episodes have different numbers of readings.
+    bins = np.concatenate(bins)
+    counts = np.bincount(bins)
+    used = counts > 0
+    totals = np.array([np.bincount(bins, weights=e) for e in np.concatenate(errors, axis=1)])
+    tracking = np.mean((totals[:, used] / counts[used])**2, axis=1)
+    return tracking + np.mean(actuation, axis=0)
+
+
 def twin_costs(policies, fan_profiles=None):
     """Twin cost of each policy. By default the mean over prediction_fans (the nominal profile unless random_fan)."""
     if gp_only:
         return np.zeros(len(policies))
     profiles = prediction_fans if fan_profiles is None else fan_profiles
     if len(profiles) > 1:
-        # Each profile gets its own noise. The profiles already average the noise, so N_MC is split between them.
+        # Split the Monte Carlo trials over profiles. Never pool lift across different disturbances.
         repeats = max(1, -(-N_MC // len(profiles))) if use_twin_noise else 1
         costs = []
         for b, profile in enumerate(profiles):
             for repeat in range(repeats):
-                history, fresh = twin_episode(policies, twin_tau, twin_coeffs, profile,
-                                              noise_seed=[run_seed, 4, repeat, b], return_fresh=True)
-                costs.append(score(history, twin_fresh=fresh))
+                costs.append(twin_trial_costs(policies, profile, [run_seed, 4, repeat, b]))
         return np.mean(costs, axis=0)
     fan = profiles[0]
     if not use_twin_noise:
-        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan, return_fresh=True)
-        return score(history, twin_fresh=fresh)
+        return twin_trial_costs(policies, fan, [0])
     # Reuse the same traces and reading slots for every policy, including after twin updates.
     costs = []
     for repeat in range(N_MC):
-        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan,
-                                      noise_seed=[run_seed, 4, repeat], return_fresh=True)
-        costs.append(score(history, twin_fresh=fresh))
+        costs.append(twin_trial_costs(policies, fan, [run_seed, 4, repeat]))
     return np.mean(costs, axis=0)
 
 
@@ -1040,15 +1062,18 @@ def current_noise_floor():
 def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     training_inputs = (policies - policy_offset) / policy_scale
     if gp_only:
-        gp = GaussianProcessRegressor(kernel=Matern(np.full(n_controls, initial_length_scale), nu=2.5),
-                                      alpha=alpha_gp, optimizer=None, normalize_y=True)
-        gp.fit(training_inputs[:, control_columns], measured_scores)
+        # A zero twin column leaves only the constant mean in the shared GP fitter.
+        predict_components, hyperparameters = fit_calibrated_gp(
+            training_inputs[:, control_columns], measured_scores, np.zeros(len(policies)),
+            ard_lengths, alpha_gp, gp_likelihood_steps,
+            noise_floor=current_noise_floor(), length_bounds=gp_length_bounds)
 
         def predict(points, _virtual_scores):
             inputs = (points - policy_offset) / policy_scale
-            return gp.predict(inputs[:, control_columns], return_std=True)
+            mean, correction, std = predict_components(inputs[:, control_columns], np.zeros(len(points)))
+            return mean + correction, std
 
-        return predict, np.full(3, np.nan)
+        return predict, hyperparameters
 
     if not use_gp_correction:
         trend = np.column_stack([np.ones(len(policies)), training_twin_scores])
