@@ -18,7 +18,7 @@ else:
 
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261210_100822.npz' # 100822# '174701.npz' #171446.npz
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261208_174701.npz' # 100822# '174701.npz' #171446.npz
-recording = HERE / 'data' / '7_lowpulsepenalty.npz' # 100822# '174701.npz' #171446.npz
+recording = HERE / 'data' / '8_twinaveragecost.npz' # _sameDisturbance # 100822# '174701.npz' #171446.npz
 legacy_lift_filter_alpha = 0.5  # New measurement weight for recordings without filter settings.
 calibration_data = None  # Set to a Path to override the calibration data directory.
 calibration_basis = 'lc_reduced'  # Same basis as the bench script.
@@ -376,6 +376,26 @@ for k, (episode_lift, episode_error) in enumerate(zip(average['episode_lift'], a
     ax_error.plot(average['time'], episode_error, '.', color=f'C{2 + k}', alpha=0.6)
 ax.plot(average['time'], average['lift'], 'o-', color='C1', markersize=4, linewidth=2,
         label=f'Mean of the {len(average["episode_lift"])} episode{"s" * (len(average["episode_lift"]) > 1)}')
+# Figure 5 only. Filter the pooled mean without changing the scored lift.
+if 'controller_coeff_history' in data and 'lqr_dt' in data:
+    lpf_tau = avg_window  # s, adjustable independently of the pitch speed limit
+    pitch_rate = np.deg2rad(0.22) / float(data['lqr_dt'])
+    _, a1, _, a3 = data['controller_coeff_history'][trial]
+    duty = pool_episodes[pool_owner == trial, :, estimate_col].mean(axis=0)
+    # The controller polar has slope dL/dpitch = a1 + a3 * duty (gf/rad).
+    lift_rate = pitch_rate * np.abs(a1 + a3 * np.interp(average['time'], control_time, duty))
+    filtered = np.full_like(average['lift'], np.nan)
+    valid_bins = np.flatnonzero(used)
+    filtered[valid_bins[0]] = average['lift'][valid_bins[0]]
+    for prev, current in zip(valid_bins[:-1], valid_bins[1:]):
+        dt_bin = average['time'][current] - average['time'][prev]
+        change = -np.expm1(-dt_bin / lpf_tau) * (average['lift'][current] - filtered[prev])
+        limit = lift_rate[current] * dt_bin
+        filtered[current] = filtered[prev] + np.clip(change, -limit, limit)
+    ax.plot(average['time'], filtered, color='C0', linewidth=2,
+            label=f'Rate-limited LPF (τ={lpf_tau:g} s)')
+    ax_error.plot(average['time'], filtered - average['reference'], color='C0',
+                  linewidth=1.6, label='Filtered error')
 ax.plot(control_time, reference, 'k--', label='Imposed lift reference')
 ax.set(ylabel='Lift (gf)', xlim=(control_time[0], control_time[-1] + data['dt'].item()))
 fan_ax = ax.twinx()
@@ -458,25 +478,30 @@ for trial, point in zip(trials, gains):
     trial_groups.setdefault(tuple(point), []).append(str(trial))
 later = np.array([np.all(gains[i + 1:] == point, axis=1).sum() for i, point in enumerate(gains)])
 
-fig, ax = plt.subplots(figsize=(8, 6), constrained_layout=True)
-mesh = ax.pcolormesh(kp_grid, ki_grid, grid, shading='nearest', cmap='viridis')
-ax.scatter(*gains.T, c='white', edgecolors='black', s=26, label=tested_label,
-           clip_on=False, zorder=3)
-for point, trial_numbers in trial_groups.items():
-    right = point[0] > kp_grid[-2]
-    top = point[1] > ki_grid[-2]
-    ax.annotate(', '.join(trial_numbers), point, xytext=(-4 if right else 4, -4 if top else 4),
-                ha='right' if right else 'left', va='top' if top else 'bottom',
-                textcoords='offset points', fontsize=7, color='white')
-ax.scatter(*predicted_best, color='C3', marker='*', s=125, label='Grid minimum',
-           clip_on=False, zorder=4)
-ax.scatter(kp, ki, color='gold', edgecolors='black', marker='*', s=145,
-           label=selected_label, clip_on=False, zorder=4)
-# Nearest shading extends half a cell past the tested domain by default.
-ax.set(xlabel='Kp', ylabel='Ki', title=surrogate_title,
-       xlim=kp_grid[[0, -1]], ylim=ki_grid[[0, -1]])
-ax.legend()
-fig.colorbar(mesh, ax=ax, label='Predicted objective')
+def gain_map(cost_grid, grid_minimum, title, cost_label, minimum_label='Grid minimum', policy_label=selected_label):
+    fig, ax = plt.subplots(figsize=(8, 6), constrained_layout=True)
+    mesh = ax.pcolormesh(kp_grid, ki_grid, cost_grid, shading='nearest', cmap='viridis')
+    ax.scatter(*gains.T, c='white', edgecolors='black', s=26, label=tested_label,
+               clip_on=False, zorder=3)
+    for point, trial_numbers in trial_groups.items():
+        right = point[0] > kp_grid[-2]
+        top = point[1] > ki_grid[-2]
+        ax.annotate(', '.join(trial_numbers), point, xytext=(-4 if right else 4, -4 if top else 4),
+                    ha='right' if right else 'left', va='top' if top else 'bottom',
+                    textcoords='offset points', fontsize=7, color='white')
+    ax.scatter(*grid_minimum, color='C3', marker='*', s=125, label=minimum_label,
+               clip_on=False, zorder=4)
+    ax.scatter(kp, ki, color='gold', edgecolors='black', marker='*', s=145,
+               label=policy_label, clip_on=False, zorder=4)
+    # Nearest shading extends half a cell past the tested domain by default.
+    ax.set(xlabel='Kp', ylabel='Ki', title=title,
+           xlim=kp_grid[[0, -1]], ylim=ki_grid[[0, -1]])
+    ax.legend()
+    fig.colorbar(mesh, ax=ax, label=cost_label)
+    return fig
+
+
+fig = gain_map(grid, predicted_best, surrogate_title, 'Predicted objective')
 save(fig, 'policy_surrogatecontinuous.png')
 
 # Map the measured episode costs at the exact gains tested on the bench.
@@ -807,8 +832,9 @@ if 'plant_dt_lqr' in data:
 else:
     print('Skipping the LQR timing plot because this recording has no plant_dt_lqr data.')
 
+
 # %% Figure A - Predicted cost before each trial
-def replay_training_scores(stage, count, polars):
+def replay_training_scores(stage, count, polars, episodes_per_trial):
     """Rebuild the overwritten twin costs on each earlier policy's own fan profile."""
     from collections import deque
     from scipy.linalg import solve_discrete_are
@@ -853,11 +879,9 @@ def replay_training_scores(stage, count, polars):
     a0, a1, a2, a3 = coefficients[stage]
     c0, c1, c2, c3 = data['initial_coeffs']
     bins = np.floor(control_time[ticks] / data['cost_bin']).astype(int)
-    starts = np.flatnonzero(np.diff(bins, prepend=-1))
-    costs = []
-    for repeat in range(int(data['N_MC']) if data['use_twin_noise'] else 1):
-        # Same noise and missed readings for all policies, in the same order as twin_episode.
-        seed = [int(data['run_seed']), 4, repeat] if data['use_twin_noise'] else 0
+
+    def replay_episode(seed):
+        # Shared noise and missed readings across policies, independent between episodes.
         rng = np.random.default_rng(seed)
         noise = np.zeros(len(control_time))
         if data['use_twin_noise']:
@@ -911,24 +935,40 @@ def replay_training_scores(stage, count, polars):
             fan += dt / tau_history[stage] * (plant_command[:, k] - fan)
             estimate += dt / data['initial_tau'] * (controller_command[:, k] - estimate)
 
-        # The twin scores fresh raw lift in windows, then averages costs across repeats.
-        samples = np.add.reduceat(read, starts)
-        used = samples > 0
-        mean_error = np.add.reduceat(errors, starts, axis=0)[used] / samples[used, None]
-        costs.append(np.mean(mean_error**2, axis=0)
-                     + data['alpha_cost'] * np.mean(np.diff(np.rad2deg(targets), axis=0)**2, axis=0)
+        actuation = (data['alpha_cost'] * np.mean(np.diff(np.rad2deg(targets), axis=0)**2, axis=0)
                      + data['pulse_switch_weight'] * np.mean(np.diff(pulses, axis=0)**2, axis=0)
                      + data['pulse_weight'] * np.sum(np.abs(pulses), axis=0))
+        return errors[read], bins[read], actuation
+
+    costs = []
+    for repeat in range(int(data['N_MC']) if data['use_twin_noise'] else 1):
+        base_seed = [int(data['run_seed']), 4, repeat] if data['use_twin_noise'] else [0]
+        trial_errors, trial_bins, penalties = [], [], []
+        for episode in range(episodes_per_trial):
+            seed = base_seed if episode == 0 else [*base_seed, 0, episode]
+            errors, windows, actuation = replay_episode(seed)
+            trial_errors.append(errors)
+            trial_bins.append(windows)
+            penalties.append(actuation)
+
+        # Match twin_trial_costs: pool fresh readings within a trial, then average trial costs.
+        windows = np.concatenate(trial_bins)
+        samples = np.bincount(windows)
+        used = samples > 0
+        totals = np.array([np.bincount(windows, weights=e) for e in np.concatenate(trial_errors).T])
+        tracking = np.mean((totals[:, used] / samples[used])**2, axis=1)
+        costs.append(tracking + np.mean(penalties, axis=0))
     return np.mean(costs, axis=0)
 
 
-def predictions_before_trials(indices):
+def predictions_before_trials(indices, episodes_per_trial):
     from gp_surrogate import fit_calibrated_gp
 
     x = (data['selected_policies'] - data['policy_offset']) / data['policy_scale']
     measured = data['measured_scores']
     trend = np.empty(len(indices))
     combined = np.empty(len(indices))
+    predictive_std = np.empty(len(indices))
     lengths = np.full(x.shape[1], float(data['initial_length_scale']))
     stages = np.searchsorted(tau_trials, indices, side='right') - 1
     polars = load_lift_polars() if np.any(stages < len(tau_trials) - 1) else None
@@ -937,7 +977,7 @@ def predictions_before_trials(indices):
         rows = np.flatnonzero(stages == stage)
         # Only the last version of the twin's training scores survives in the NPZ.
         training = (data['twin_scores'] if stage == len(tau_trials) - 1 else
-                    replay_training_scores(stage, indices[rows[-1]], polars))
+                    replay_training_scores(stage, indices[rows[-1]], polars, episodes_per_trial))
         for row in rows:
             i = indices[row]  # Number of completed trials when this policy was selected.
             floor = data['gp_noise_floor_history'][i]
@@ -946,16 +986,17 @@ def predictions_before_trials(indices):
                 int(data['gp_likelihood_steps']), noise_floor=floor**2 if np.isfinite(floor) else None,
                 length_bounds=tuple(data['gp_length_bounds']))
             if not np.allclose(fitted, data['gp_hyperparameter_history'][i], rtol=1e-4, atol=1e-6):
-                print(f'Skipping Figure A because the replay differs from the saved GP at trial {i + 1}.')
                 return None
 
             # Candidates were evaluated on the shared fan bank, before the bench trial.
             chosen = np.argmax(data['expected_improvement'][i])
             virtual = data['candidate_twin_scores'][i, chosen]
-            twin, correction, _ = predict(x[i:i + 1], np.array([virtual]))
+            twin, correction, gp_std = predict(x[i:i + 1], np.array([virtual]))
             trend[row] = twin[0]
             combined[row] = twin[0] + correction[0]
-    return trend, combined
+            # fitted[2] is the measurement noise standard deviation in cost units.
+            predictive_std[row] = np.hypot(gp_std[0], fitted[2])
+    return trend, combined, predictive_std
 
 
 # Replay the affine, rate-limited PI experiment with a fixed inverse and binned costs.
@@ -972,9 +1013,15 @@ if (not gp_only and data['use_gp_correction'] and affine and not optimize_r
             sys.path.insert(0, folder)
 
     forecast_indices = np.arange(int(data['n_initial']), len(trials))
-    predictions = predictions_before_trials(forecast_indices)
-    if predictions is not None:
-        twin_trend, twin_gp = predictions
+    episodes_per_trial = int(data['n_per_trial']) if data.get('pool_trial_lift', False) else 1
+    predictions = predictions_before_trials(forecast_indices, episodes_per_trial)
+    if predictions is None and episodes_per_trial > 1:
+        # Older recordings used pool_trial_lift only on the bench. Check their saved GP fits too.
+        predictions = predictions_before_trials(forecast_indices, 1)
+    if predictions is None:
+        print('Skipping Figure A because the replay differs from the saved GP fits.')
+    else:
+        twin_trend, twin_gp, predictive_std = predictions
         forecast_trials = trials[forecast_indices]
         measured_cost = data['measured_scores'][forecast_indices]
         fig, ax = plt.subplots(figsize=(12, 4.5), constrained_layout=True)
@@ -983,6 +1030,9 @@ if (not gp_only and data['use_gp_correction'] and affine and not optimize_r
                 label='Calibrated twin in joint fit')
         ax.plot(forecast_trials, twin_gp, 'o-', color='#b24a1f', lw=1.1, ms=5.5,
                 mfc='white', mew=1.6, label='Twin + GP')
+        half_width = 1.96 * predictive_std
+        ax.fill_between(forecast_trials, twin_gp - half_width, twin_gp + half_width,
+                        color='#b24a1f', alpha=0.16, linewidth=0, label='95% predictive interval')
         correction = twin_gp - twin_trend
         largest = np.argmax(np.abs(correction))
         ax.annotate(f'GP correction {correction[largest]:+.2f}',
@@ -995,6 +1045,74 @@ if (not gp_only and data['use_gp_correction'] and affine and not optimize_r
         ax.grid(axis='y', alpha=0.3)
         ax.legend(loc='lower right', ncol=3, frameon=False)
         save(fig, 'policy_predicted_cost_before_trial.png')
+
+# %% Figure B - Final twin vs. measured cost
+if not gp_only and 'twin_scores' in data and len(trials) >= 5:
+    # Each final twin score uses the fan profile of the corresponding bench trial.
+    twin_cost = data['twin_scores']
+    plant_cost = data['measured_scores']
+    highlight_trial = 5
+    highlighted = trials == highlight_trial
+    valid = np.isfinite(twin_cost) & np.isfinite(plant_cost)
+    fig, ax = plt.subplots(figsize=(7, 5), constrained_layout=True)
+    ax.scatter(twin_cost[~highlighted], plant_cost[~highlighted], color='#105991', s=26, alpha=0.8)
+    ax.scatter(twin_cost[highlighted], plant_cost[highlighted], color='#b24a1f', s=60, zorder=3)
+    for mask, label, color, style in (
+            (valid, 'All trials', '#465e70', '-'),
+            (valid & ~highlighted, f'Excluding trial {highlight_trial}', '#007468', '--')):
+        if mask.sum() < 2 or np.ptp(twin_cost[mask]) == 0:
+            continue
+        fit_line = np.polyfit(twin_cost[mask], plant_cost[mask], 1)
+        correlation = np.corrcoef(twin_cost[mask], plant_cost[mask])[0, 1]
+        span = np.array([twin_cost[valid].min(), twin_cost[valid].max()])
+        ax.plot(span, np.polyval(fit_line, span), style, color=color,
+                label=f'{label}   r = {correlation:.3f}')
+    ax.annotate(f'Trial {highlight_trial}', xy=(twin_cost[highlight_trial - 1], plant_cost[highlight_trial - 1]),
+                xytext=(-80, -12), textcoords='offset points', color='#b24a1f',
+                arrowprops=dict(arrowstyle='->', color='#b24a1f'))
+    ax.set_title('B    Final twin vs. measured cost', loc='left', weight='bold')
+    ax.set(xlabel="Twin cost on each trial's fan profile", ylabel='Measured cost')
+    ax.grid(axis='y', alpha=0.3)
+    ax.legend(loc='upper left', frameon=False)
+    save(fig, 'policy_final_twin_vs_measured_cost.png')
+
+# %% Figure C - GP signal and noise during fitting
+if (gp_only or data['use_gp_correction']) and 'gp_hyperparameter_history' in data:
+    # Row i is the fit made before trial i+1. The final fit uses every completed trial.
+    fits = np.vstack([data['gp_hyperparameter_history'], data['final_gp_hyperparameters']])
+    available = np.flatnonzero(np.isfinite(fits[:, 0]) & np.isfinite(fits[:, 2]))
+    if len(available):
+        fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+        ax.plot(available, fits[available, 2], '.-', color='#192e42', label='Fitted noise')
+        if data.get('gp_noise_floor', False) and 'gp_noise_floor_history' in data:
+            variances = data['trial_noise_vars']
+            final_floor = (np.sqrt(data['gp_noise_floor_factor'] * np.nanmean(variances))
+                           if np.isfinite(variances).any() else np.nan)
+            floors = np.r_[data['gp_noise_floor_history'], final_floor]
+            ax.plot(available, floors[available], '--', color='#465e70', label='Noise floor')
+        ax.plot(available, fits[available, 0], 'o-', color='#b24a1f', ms=3.5, label='GP signal')
+        ax.annotate(f'Final signal {fits[-1, 0]:.4f}', xy=(len(trials), fits[-1, 0]),
+                    xytext=(-130, 45), textcoords='offset points', color='#b24a1f',
+                    arrowprops=dict(arrowstyle='->', color='#b24a1f'))
+        ax.set_title('C    GP signal and noise during fitting', loc='left', weight='bold')
+        ax.set(xlabel='Number of trials available at fit', ylabel='Standard deviation in cost units')
+        ax.locator_params(axis='x', integer=True)
+        ax.grid(axis='y', alpha=0.3)
+        ax.legend(loc='upper right', ncol=3, frameon=False)
+        ax.margins(y=0.14)
+        save(fig, 'policy_gp_signal_and_noise.png')
+
+# %% Model-only cost map, on the same Kp-Ki slice as Figure 7
+if not gp_only and 'plot_twin_scores' in data:
+    # Raw final twin costs, before affine calibration and GP correction.
+    twin_map_costs = data['plot_twin_scores']
+    twin_grid = np.full((len(ki_grid), len(kp_grid)), np.nan)
+    twin_grid[np.searchsorted(ki_grid, plot_gains[:, 1]),
+              np.searchsorted(kp_grid, plot_gains[:, 0])] = twin_map_costs
+    twin_best = plot_gains[np.nanargmin(twin_map_costs)]
+    fig = gain_map(twin_grid, twin_best, f'Final twin only\n{slice_label}', 'Twin cost J',
+                   minimum_label='Twin grid minimum', policy_label=f'Selected policy (trial {best_trial + 1})')
+    save(fig, 'policy_twin_only_map.png')
 
 # %% Show figures
 print(f'Plots are saved to {output_dir}')
