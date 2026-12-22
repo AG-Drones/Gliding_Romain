@@ -39,7 +39,7 @@ from validation_fan import fan_disturbance
 
 
 # %% Settings
-
+# test
 cal_nb, polar_nb = 1, 1
 basis_type = 'lc_reduced'
 
