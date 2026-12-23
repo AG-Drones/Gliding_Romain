@@ -131,6 +131,7 @@ tau_trials = data['tau_trials']
 tau_history = data['tau_history']
 coefficients = data['coefficient_history']
 gp_only = bool(data['gp_only'])
+gp_heteroscedastic = bool(data.get('gp_heteroscedastic', False))
 adaptive = not gp_only and len(tau_trials) > 1
 if gp_only:
     mode_name = 'Model-free GP'
@@ -984,7 +985,8 @@ def predictions_before_trials(indices, episodes_per_trial):
             predict, fitted = fit_calibrated_gp(
                 x[:i], measured[:i], training[:i], lengths, float(data['alpha_gp']),
                 int(data['gp_likelihood_steps']), noise_floor=floor**2 if np.isfinite(floor) else None,
-                length_bounds=tuple(data['gp_length_bounds']))
+                length_bounds=tuple(data['gp_length_bounds']),
+                noise_variances=data['trial_noise_vars'][:i] if gp_heteroscedastic else None)
             if not np.allclose(fitted, data['gp_hyperparameter_history'][i], rtol=1e-4, atol=1e-6):
                 return None
 
@@ -994,7 +996,8 @@ def predictions_before_trials(indices, episodes_per_trial):
             twin, correction, gp_std = predict(x[i:i + 1], np.array([virtual]))
             trend[row] = twin[0]
             combined[row] = twin[0] + correction[0]
-            # fitted[2] is the measurement noise standard deviation in cost units.
+            # A new trial has no jackknife estimate yet. Use the RMS of past noise
+            # estimates for its interval in heteroscedastic mode, never the future observation.
             predictive_std[row] = np.hypot(gp_std[0], fitted[2])
     return trend, combined, predictive_std
 
@@ -1031,8 +1034,10 @@ if (not gp_only and data['use_gp_correction'] and affine and not optimize_r
         ax.plot(forecast_trials, twin_gp, 'o-', color='#b24a1f', lw=1.1, ms=5.5,
                 mfc='white', mew=1.6, label='Twin + GP')
         half_width = 1.96 * predictive_std
+        interval_label = ('95% predictive interval (past RMS noise)' if gp_heteroscedastic
+                          else '95% predictive interval')
         ax.fill_between(forecast_trials, twin_gp - half_width, twin_gp + half_width,
-                        color='#b24a1f', alpha=0.16, linewidth=0, label='95% predictive interval')
+                        color='#b24a1f', alpha=0.16, linewidth=0, label=interval_label)
         correction = twin_gp - twin_trend
         largest = np.argmax(np.abs(correction))
         ax.annotate(f'GP correction {correction[largest]:+.2f}',
@@ -1083,7 +1088,8 @@ if (gp_only or data['use_gp_correction']) and 'gp_hyperparameter_history' in dat
     available = np.flatnonzero(np.isfinite(fits[:, 0]) & np.isfinite(fits[:, 2]))
     if len(available):
         fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
-        ax.plot(available, fits[available, 2], '.-', color='#192e42', label='Fitted noise')
+        noise_label = 'RMS trial noise' if gp_heteroscedastic else 'Fitted noise'
+        ax.plot(available, fits[available, 2], '.-', color='#192e42', label=noise_label)
         if data.get('gp_noise_floor', False) and 'gp_noise_floor_history' in data:
             variances = data['trial_noise_vars']
             final_floor = (np.sqrt(data['gp_noise_floor_factor'] * np.nanmean(variances))

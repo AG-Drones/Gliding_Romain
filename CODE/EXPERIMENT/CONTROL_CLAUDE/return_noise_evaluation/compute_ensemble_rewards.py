@@ -1,4 +1,5 @@
-"""Offline computation of the reward for the first 1, 2, ..., N bench episodes."""
+"""Offline rewards for cumulative time traces and all combinations of bench episodes."""
+from itertools import combinations
 from pathlib import Path
 import numpy as np
 
@@ -35,6 +36,25 @@ def compute_ensemble_rewards(recording):
         ref_sums[i] = np.bincount(windows, weights=np.interp(t, time, reference),
                                   minlength=len(window_time))
 
+    # Each subset has equal weight. Within a subset, count every fresh reading once.
+    error_sums = lift_sums - ref_sums
+    episode_returns = single_rewards.sum(axis=1)
+    episode_penalties = actuation.sum(axis=1)
+    pooled_mean, pooled_std, average_mean, average_std = np.empty((4, len(sizes)))
+    combination_counts = np.empty(len(sizes), dtype=int)
+    for i, n in enumerate(sizes):
+        groups = np.array(list(combinations(range(len(lift)), int(n))))
+        combination_counts[i] = len(groups)
+        samples = counts[groups].sum(axis=1)
+        errors = error_sums[groups].sum(axis=1)
+        valid = samples > 0
+        means = np.divide(errors, samples, out=np.zeros_like(errors), where=valid)
+        pooled = -(means**2).sum(axis=1) / valid.sum(axis=1) - episode_penalties[groups].mean(axis=1)
+        average = episode_returns[groups].mean(axis=1)
+        pooled_mean[i], pooled_std[i] = pooled.mean(), pooled.std()
+        average_mean[i], average_std[i] = average.mean(), average.std()
+
+    # Keep the first-N traces for the instantaneous reward and lift figures.
     # Use the actual timestamps. A held reading contributes only once.
     counts = counts.cumsum(axis=0)
     used = counts > 0
@@ -49,7 +69,9 @@ def compute_ensemble_rewards(recording):
     return dict(sizes=sizes, window_time=window_time, cost_bin=width, counts=counts,
                 mean_lift=mean_lift, mean_reference=mean_reference,
                 instantaneous_reward=reward, returns=reward.sum(axis=1),
-                episode_returns=single_rewards.sum(axis=1), tracking_cost=tracking,
+                episode_returns=episode_returns, tracking_cost=tracking,
+                combination_counts=combination_counts, pooled_mean=pooled_mean, pooled_std=pooled_std,
+                average_mean=average_mean, average_std=average_std,
                 actuation_cost=mean_actuation)
 
 
@@ -60,5 +82,6 @@ if __name__ == '__main__':
     output = recording.with_name('ensemble_rewards_' + recording.stem + '.npz')
     np.savez_compressed(output, **result)
     print(f'Saved {output}')
-    for size, total in zip(result['sizes'], result['returns']):
-        print(f'N = {size:2d}   return = {total:.3f}')
+    for i, size in enumerate(result['sizes']):
+        print(f"N = {size:2d}   pooled = {result['pooled_mean'][i]:.3f} ± {result['pooled_std'][i]:.3f}"
+              f"   averaged = {result['average_mean'][i]:.3f} ± {result['average_std'][i]:.3f}")

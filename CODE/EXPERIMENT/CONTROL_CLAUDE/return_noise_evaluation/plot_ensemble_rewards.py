@@ -47,12 +47,13 @@ fig.savefig(output_dir / 'lift_and_instantaneous_reward.png', dpi=150)
 
 # %% Pooled return versus averaging the individual episode returns
 fig, ax = plt.subplots(figsize=(9, 4.5), constrained_layout=True)
-ax.plot(sizes, result['returns'], 'o-', label='Pool lift errors before squaring')
-ax.plot(sizes, np.cumsum(result['episode_returns']) / sizes, 's--',
-        label='Average individual returns')
+for method, style, label in [('pooled', 'o-', 'Pool lift errors before squaring')]: #('average', 's--', 'Average individual returns')
+    mean, std = result[method + '_mean'], result[method + '_std']
+    line, = ax.plot(sizes, mean, style, label=label)
+    ax.fill_between(sizes, mean - std, mean + std, color=line.get_color(), alpha=0.2)
 ax.set(xlabel='Episodes pooled (N)', ylabel='Return (−J)', xticks=sizes)
 ax.grid(True, alpha=0.25)
-ax.legend()
+ax.legend(title="Mean ± 1 standard deviation across combinations")
 fig.savefig(output_dir / 'return_vs_ensemble_size.png', dpi=150)
 print(f'Plots saved to {output_dir}')
 plt.show()

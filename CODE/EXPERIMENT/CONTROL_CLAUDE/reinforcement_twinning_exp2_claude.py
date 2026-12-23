@@ -73,7 +73,9 @@ ard_width_multiplier = 2.
 ard_max_half_width, ard_face_margin = 0.5, 0.2
 gp_only             = False
 use_gp_correction   = True
+use_affine_calibration = True  # False fixes beta_0 = 0 and beta_1 = 1, independently of GP correction.
 alpha_gp            = 0.5
+gp_heteroscedastic  = False  # True fixes each trial's GP noise to its jackknife variance and bypasses the shared floor.
 gp_noise_floor      = True   # Lower bound on the GP noise: the variance of the trial cost estimated from its n_per_trial
                              # repetitions (leave-one-episode-out jackknife), averaged over the tested trials.
 gp_noise_floor_factor = 1.   # Multiplies that estimate. The repetitions share their gust, so it covers sensor noise only.
@@ -121,6 +123,10 @@ validation_gust_seed = 1000  # Independent of run_seed: every run and every meth
 n_per_trial = 3  # Bench episodes run for every tested policy. The trial cost is computed on their average.
 pool_trial_lift = True  # Tracking term of the trial cost: the lift readings of all n_per_trial episodes are averaged in each cost_bin window before squaring (lower noise floor and scatter). False: mean of the per-episode costs. Needs use_binned_cost.
 assert isinstance(n_per_trial, int) and n_per_trial >= 1
+if gp_heteroscedastic and (gp_only or use_gp_correction):
+    if n_per_trial < 2:
+        raise ValueError('gp_heteroscedastic needs at least two episodes per trial for the jackknife.')
+    gp_noise_floor = False
 confirm_shuffle = True  # Repeats run in rounds (one episode per candidate per round). True: random order inside each round, never the same position twice in a row. False: fixed posterior-rank order.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
@@ -1061,12 +1067,14 @@ def current_noise_floor():
 
 def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     training_inputs = (policies - policy_offset) / policy_scale
+    # Each jackknife variance already describes the pooled trial cost.
+    variances = trial_noise_vars if gp_heteroscedastic else None
     if gp_only:
         # A zero twin column leaves only the constant mean in the shared GP fitter.
         predict_components, hyperparameters = fit_calibrated_gp(
             training_inputs[:, control_columns], measured_scores, np.zeros(len(policies)),
             ard_lengths, alpha_gp, gp_likelihood_steps,
-            noise_floor=current_noise_floor(), length_bounds=gp_length_bounds)
+            noise_floor=current_noise_floor(), length_bounds=gp_length_bounds, noise_variances=variances)
 
         def predict(points, _virtual_scores):
             inputs = (points - policy_offset) / policy_scale
@@ -1076,6 +1084,12 @@ def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
         return predict, hyperparameters
 
     if not use_gp_correction:
+        if not use_affine_calibration:
+            def predict(_points, virtual_scores):
+                return np.asarray(virtual_scores), np.zeros(len(virtual_scores))
+
+            return predict, np.full(3, np.nan)
+
         trend = np.column_stack([np.ones(len(policies)), training_twin_scores])
         beta = np.linalg.lstsq(trend, measured_scores, rcond=None)[0]
 
@@ -1089,7 +1103,8 @@ def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     predict_components, hyperparameters = fit_calibrated_gp(
         training_inputs, measured_scores, training_twin_scores,
         length_scales, alpha_gp, gp_likelihood_steps,
-        noise_floor=current_noise_floor(), length_bounds=gp_length_bounds)
+        use_affine_calibration=use_affine_calibration,
+        noise_floor=current_noise_floor(), length_bounds=gp_length_bounds, noise_variances=variances)
 
     def predict(points, virtual_scores):
         inputs = (points - policy_offset) / policy_scale
@@ -1431,8 +1446,9 @@ plot_objective_mean = mean + gain_penalty(plot_policies)
 
 if gp_likelihood_steps and not gp_only and use_gp_correction:
     signal_std, length_multiplier, noise_std = final_gp_hyperparameters
+    noise_label = 'RMS trial noise std' if gp_heteroscedastic else 'episode noise std'
     print(f'Final GP: signal std={signal_std:.3g}, length multiplier={length_multiplier:.3g}, '
-          f'episode noise std={noise_std:.3g}', flush=True)
+          f'{noise_label}={noise_std:.3g}', flush=True)
 
 
 best_affine = f'kappa={best_policy[0]:.4f}, zeta={best_policy[1]:.4f} deg, ' if use_affine_feedforward else ''
@@ -1558,9 +1574,12 @@ np.savez_compressed(
     alpha_gp=alpha_gp, gp_likelihood_steps=gp_likelihood_steps,
     feedforward=feedforward, assimilation_return_weight=assimilation_return_weight,
     gp_hyperparameter_history=gp_hyperparameter_history, final_gp_hyperparameters=final_gp_hyperparameters,
+    gp_heteroscedastic=gp_heteroscedastic,
+    use_affine_calibration=use_affine_calibration,
     gp_noise_floor=gp_noise_floor, gp_noise_floor_factor=gp_noise_floor_factor, gp_length_bounds=gp_length_bounds,
     trial_noise_vars=np.asarray(trial_noise_vars, dtype=float), gp_noise_floor_history=gp_noise_floor_history,
-    gp_hyperparameter_names=['signal_std', 'length_multiplier', 'episode_noise_std'],
+    gp_hyperparameter_names=['signal_std', 'length_multiplier',
+                             'rms_trial_noise_std' if gp_heteroscedastic else 'episode_noise_std'],
     plot_gains=plot_gains, plot_policies=plot_policies, plot_twin_scores=plot_twin_scores,
     surrogate_mean=mean, surrogate_objective_mean=plot_objective_mean, surrogate_std=std,
 )
