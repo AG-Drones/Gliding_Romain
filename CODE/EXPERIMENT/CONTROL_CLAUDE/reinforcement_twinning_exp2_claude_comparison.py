@@ -39,7 +39,20 @@ from validation_fan import fan_disturbance
 
 
 # %% Settings
-
+# METHOD COMPARISON. This script is reinforcement_twinning_exp2_claude.py with a choice of surrogate.
+# Return surrogate compared in the article (Table 2). For one run_seed, all modes share the initial policies, candidate
+# sets and gusts. They differ only in the surrogate and in the twin updates:
+#   'rt'         reinforcement twinning:  T_k(theta) (affine or not) + GP discrepancy, twin updated (EI acquisition)
+#   'gp'         model-free GP:           GP on the measured cost alone, no twin (EI acquisition)
+#   'fixed_twin' fixed-twin-assisted GP:  same as 'rt' with the starting twin, never updated (EI acquisition)
+#   'adaptive'   adaptive model-based:    T_k(theta) alone, twin updated; next policy = lowest twin cost
+surrogate_mode = 'rt'
+run_seed = 0
+# Optional, from a terminal: python3 reinforcement_twinning_exp2_claude_comparison.py gp 1
+if len(sys.argv) == 3 and sys.argv[2].isdigit():
+    surrogate_mode, run_seed = sys.argv[1], int(sys.argv[2])
+assert surrogate_mode in ('rt', 'gp', 'fixed_twin', 'adaptive'), surrogate_mode
+print(f'Surrogate mode: {surrogate_mode}, seed {run_seed}', flush=True)
 cal_nb, polar_nb = 1, 1
 basis_type = 'lc_reduced'
 
@@ -54,7 +67,7 @@ pi_dt = base_pi_dt / pi_multiplier
 lqr_steps = round(lqr_dt / dt)
 use_lift_filter   = True  # Exponential PI filter when use_pi_average is False.
 lift_filter_alpha = 0.5  # Weight of the new measurement in the exponential average.
-n_initial, n_trials = 6, 20
+n_initial, n_trials = 6, 12
 n_candidates, plot_points = 100, 15
 baseline_gains   = np.array([0., 0.])
 gain_bounds      = np.array([[0., 10.], [0., 70.]])
@@ -71,32 +84,25 @@ initial_length_scale = 0.3
 ard_length_bounds    = (0.03, 2.)
 ard_width_multiplier = 2.
 ard_max_half_width, ard_face_margin = 0.5, 0.2
-# Return surrogate compared in the article (Table 2). All modes share the policy parametrisation, controller,
-# initial policies, candidate sets and disturbances; they differ only in the surrogate and in twin adaptation.
-#   'rt'         reinforcement twinning:  b0 + b1*T_k(theta) + GP discrepancy, twin updated (EI acquisition)
-#   'gp'         model-free GP:           GP on the measured cost alone, no twin (EI acquisition)
-#   'fixed_twin' fixed-twin-assisted GP:  b0 + b1*T_0(theta) + GP discrepancy, twin never updated (EI acquisition)
-#   'adaptive'   adaptive model-based:    T_k(theta) alone, twin updated; next policy = lowest twin cost
-surrogate_mode = 'rt'
-assert surrogate_mode in ('rt', 'gp', 'fixed_twin', 'adaptive'), surrogate_mode
 gp_only             = surrogate_mode == 'gp'
 use_gp_correction   = surrogate_mode != 'adaptive'
+use_affine_calibration = surrogate_mode != 'adaptive'  # False fixes beta_0 = 0 and beta_1 = 1, independently of GP correction.
 alpha_gp            = 0.5
+gp_heteroscedastic  = False  # True fixes each trial's GP noise to its jackknife variance and bypasses the shared floor.
 gp_noise_floor      = True   # Lower bound on the GP noise: the variance of the trial cost estimated from its n_per_trial
                              # repetitions (leave-one-episode-out jackknife), averaged over the tested trials.
 gp_noise_floor_factor = 1.   # Multiplies that estimate. The repetitions share their gust, so it covers sensor noise only.
 gp_length_bounds    = (0.5, 10.)  # Bounds of the GP length multiplier (TWIN2 uses (0.1, 10.)). The lower bound keeps the
                                   # cost smooth on the scale of the spacing between tested policies.
 gp_likelihood_steps = 2  # Set above zero to fit the GP likelihood and affine trend.
-run_seed = 0
 rng = np.random.default_rng(7 + run_seed)
 ard_active          = use_ard and not gp_only
 
 use_fan_delay              = True
 fan_delay_s                = 0.61 if use_fan_delay else 0.
-initial_tau    = 0.45 if use_fan_delay else 1.3
+initial_tau    = 0.67 if use_fan_delay else 1.3  # Prior guess, as in the simulated benchmark (identified on run 2: 0.45).
 use_calibration_coeffs     = False  # True fits the initial lift polar to the calibration measurements.
-default_coeffs             = np.array([-21.92, -207.44, 1.08, 10.04]) #np.array([0., 100., 0.3, 5.])
+default_coeffs             = np.array([0., 100., 0.3, 5.])  # Prior guess of the twin and the feedforward (identified on run 2: [-21.92, -207.44, 1.08, 10.04]).
 twin_tau                   = initial_tau
 tau_bounds, accept_margin  = (0.3, 5.), 1e-3
 fit_tau_after_steps_only   = True  # Score tau only during the first 1.5 s after each fan step.
@@ -105,13 +111,10 @@ fan_delay_bounds           = (0.3, 1.)  # s. Range searched for the delay.
 fan_delay_step             = 0.01       # s. Resolution of the delay search (rounded to the dt grid).
 twin_delay                 = fan_delay_s  # Airflow delay of the prediction twin. Updated by accepted twin fits.
 controller_delay           = fan_delay_s  # Delay of the controller's fan estimate. Follows the twin only with update_feedforward.
-update_trials = tuple(range(6, n_trials-6, 6))  # Use () for a fixed-twin comparison.
-if surrogate_mode in ('gp', 'fixed_twin'):
-    update_trials = ()  # No twin adaptation.
-print(f'Surrogate mode: {surrogate_mode}', flush=True)
+update_trials = (6, 12) if surrogate_mode in ('rt', 'adaptive') else ()  # The last update only serves the final choice of the policy.
 feedforward        = True
-ff_gust_preview    = True  # False: the feedforward ignores the fan (no gust sensor, as on a drone) and inverts the polar
-ff_nominal_duty    = 40.   # at this fixed duty (%). The feedback alone then rejects the gust.
+ff_gust_preview    = False  # False: the feedforward ignores the fan (no gust sensor, as on a drone) and inverts the polar
+ff_nominal_duty    = 40.    # at this fixed duty (%). The feedback alone then rejects the gust.
 update_feedforward = True  # Deploy accepted twin updates in subsequent policies
 if use_affine_feedforward:
     feedforward = True
@@ -125,25 +128,29 @@ use_filtered_lift_cost = True  # True scores the PI filtered lift on both plant 
 alpha_cost          = 2.
 pulse_switch_weight = 1.
 use_binned_cost = True  # Score the lift error averaged in cost_bin windows instead of the raw squared error.
-cost_bin        = 0.5   # s. Low-pass on the error: hides sensor noise, but the cost no longer resolves responses faster than this.
-pulse_weight    = 0.05  # gf^2 per motor pulse per episode. Prices the lift ripple that actuation adds to the reading (about 0.26 in the raw cost).
-confirm_top, confirm_repeats = 4, 3  # Extra bench episodes on the best posterior candidates before validation. 0 disables.
+cost_bin        = 0.2   # s. Low-pass on the error: hides sensor noise, but the cost no longer resolves responses faster than this.
+pulse_weight    = 0.01  # gf^2 per motor pulse per episode. Prices the lift ripple that actuation adds to the reading (about 0.26 in the raw cost).
+confirm_top, confirm_repeats = 0, 3  # Extra bench episodes on the best posterior candidates before validation. 0 disables.
 validation_repeats = 3       # Bench episodes per validated policy and validation gust. Their lift is pooled like a trial.
 validation_random_gusts = 2  # Fixed random step gusts added to the smooth validation profile (0: smooth profile only).
 validation_gust_seed = 1000  # Independent of run_seed: every run and every method is validated on the same gusts.
 n_per_trial = 3  # Bench episodes run for every tested policy. The trial cost is computed on their average.
 pool_trial_lift = True  # Tracking term of the trial cost: the lift readings of all n_per_trial episodes are averaged in each cost_bin window before squaring (lower noise floor and scatter). False: mean of the per-episode costs. Needs use_binned_cost.
 assert isinstance(n_per_trial, int) and n_per_trial >= 1
+if gp_heteroscedastic and (gp_only or use_gp_correction):
+    if n_per_trial < 2:
+        raise ValueError('gp_heteroscedastic needs at least two episodes per trial for the jackknife.')
+    gp_noise_floor = False
 confirm_shuffle = True  # Repeats run in rounds (one episode per candidate per round). True: random order inside each round, never the same position twice in a row. False: fixed posterior-rank order.
 gain_edge_weight    = 0.
 gain_edge_widths    = np.array([1., 5.])
-use_integral = False  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
+use_integral = True  # False removes the integral action: Ki is held at fixed_ki in every policy and is not optimised.
 fixed_ki     = 0.    # Ki (deg/s) of every policy when use_integral is False.
 
 theta, mu, sigma = 1, 0., 15*np.sqrt(2)  # Keep the measurement noise level of this test.
 measurement_std  = sigma / np.sqrt(2. * theta)
 use_twin_noise = True  # Simulated lift only. The bench already measures noisy lift.
-N_MC = 5  # Number of noisy twin rollouts per policy.
+N_MC = 5  # Monte Carlo trials per policy, each with n_per_trial episodes when pooling lift.
 random_fan = True  # True: every trial runs its own random step disturbance (its n_per_trial episodes share it), and the search minimises the expected cost over such disturbances.
 random_fan_range = (35, 50)     # Duty bounds (%) of every level.
 random_fan_steps = (1, 6)       # Number of duty changes per episode, drawn uniformly in this range (inclusive).
@@ -971,31 +978,53 @@ def new_candidates(lo, hi, generator):
     return fix_integral(points)
 
 
+def twin_trial_costs(policies, profile, noise_seed):
+    """Score one simulated trial per policy, pooling fresh lift errors as in trial_cost."""
+    episodes = n_per_trial if pool_trial_lift and use_binned_cost else 1
+    errors, bins, actuation = [], [], []
+    for episode in range(episodes):
+        # Independent episodes on the same fan profile, with shared noise across policies.
+        seed = noise_seed if episode == 0 else [*noise_seed, 0, episode]
+        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, profile,
+                                      noise_seed=seed, return_fresh=True)
+        cost = score(history, twin_fresh=fresh)
+        if episodes == 1:
+            return cost
+
+        actuation.append(cost - tracking_mse(history, twin_fresh=fresh))
+        ticks = pi_ticks if fresh is None else pi_ticks[fresh]
+        errors.append(history[:, ticks, 0] - reference[ticks])
+        bins.append(np.floor(time[ticks] / cost_bin).astype(int))
+
+    # Count each fresh reading once, even when episodes have different numbers of readings.
+    bins = np.concatenate(bins)
+    counts = np.bincount(bins)
+    used = counts > 0
+    totals = np.array([np.bincount(bins, weights=e) for e in np.concatenate(errors, axis=1)])
+    tracking = np.mean((totals[:, used] / counts[used])**2, axis=1)
+    return tracking + np.mean(actuation, axis=0)
+
+
 def twin_costs(policies, fan_profiles=None):
     """Twin cost of each policy. By default the mean over prediction_fans (the nominal profile unless random_fan)."""
     if gp_only:
         return np.zeros(len(policies))
     profiles = prediction_fans if fan_profiles is None else fan_profiles
     if len(profiles) > 1:
-        # Each profile gets its own noise. The profiles already average the noise, so N_MC is split between them.
+        # Split the Monte Carlo trials over profiles. Never pool lift across different disturbances.
         repeats = max(1, -(-N_MC // len(profiles))) if use_twin_noise else 1
         costs = []
         for b, profile in enumerate(profiles):
             for repeat in range(repeats):
-                history, fresh = twin_episode(policies, twin_tau, twin_coeffs, profile,
-                                              noise_seed=[run_seed, 4, repeat, b], return_fresh=True)
-                costs.append(score(history, twin_fresh=fresh))
+                costs.append(twin_trial_costs(policies, profile, [run_seed, 4, repeat, b]))
         return np.mean(costs, axis=0)
     fan = profiles[0]
     if not use_twin_noise:
-        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan, return_fresh=True)
-        return score(history, twin_fresh=fresh)
+        return twin_trial_costs(policies, fan, [0])
     # Reuse the same traces and reading slots for every policy, including after twin updates.
     costs = []
     for repeat in range(N_MC):
-        history, fresh = twin_episode(policies, twin_tau, twin_coeffs, fan,
-                                      noise_seed=[run_seed, 4, repeat], return_fresh=True)
-        costs.append(score(history, twin_fresh=fresh))
+        costs.append(twin_trial_costs(policies, fan, [run_seed, 4, repeat]))
     return np.mean(costs, axis=0)
 
 
@@ -1054,27 +1083,34 @@ def current_noise_floor():
 
 def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     training_inputs = (policies - policy_offset) / policy_scale
+    # Each jackknife variance already describes the pooled trial cost.
+    variances = trial_noise_vars if gp_heteroscedastic else None
     if gp_only:
-        # Model-free GP: the same GP and likelihood fit as reinforcement twinning, with a constant mean instead of
-        # the twin trend (a zero twin column drops out of the trend), so only the surrogate differs.
-        length_scales = np.full(len(policy_scale), initial_length_scale)
-        length_scales[control_columns] = ard_lengths
-        no_twin = np.zeros(len(policies))
+        # A zero twin column leaves only the constant mean in the shared GP fitter.
         predict_components, hyperparameters = fit_calibrated_gp(
-            training_inputs, measured_scores, no_twin, length_scales, alpha_gp, gp_likelihood_steps,
-        noise_floor=current_noise_floor(), length_bounds=gp_length_bounds)
+            training_inputs[:, control_columns], measured_scores, np.zeros(len(policies)),
+            ard_lengths, alpha_gp, gp_likelihood_steps,
+            noise_floor=current_noise_floor(), length_bounds=gp_length_bounds, noise_variances=variances)
 
         def predict(points, _virtual_scores):
             inputs = (points - policy_offset) / policy_scale
-            mean_, correction, std_ = predict_components(inputs, np.zeros(len(points)))
-            return mean_ + correction, std_
+            mean, correction, std = predict_components(inputs[:, control_columns], np.zeros(len(points)))
+            return mean + correction, std
 
         return predict, hyperparameters
 
     if not use_gp_correction:
-        # Adaptive model-based: the twin-predicted cost T_k(theta) itself, without calibration or discrepancy.
+        if not use_affine_calibration:
+            def predict(_points, virtual_scores):
+                return np.asarray(virtual_scores), np.zeros(len(virtual_scores))
+
+            return predict, np.full(3, np.nan)
+
+        trend = np.column_stack([np.ones(len(policies)), training_twin_scores])
+        beta = np.linalg.lstsq(trend, measured_scores, rcond=None)[0]
+
         def predict(_points, virtual_scores):
-            return np.asarray(virtual_scores, dtype=float), np.zeros(len(virtual_scores))
+            return beta[0] + beta[1] * np.asarray(virtual_scores), np.zeros(len(virtual_scores))
 
         return predict, np.full(3, np.nan)
 
@@ -1083,7 +1119,8 @@ def fit_surrogate(policies, measured_scores, training_twin_scores, ard_lengths):
     predict_components, hyperparameters = fit_calibrated_gp(
         training_inputs, measured_scores, training_twin_scores,
         length_scales, alpha_gp, gp_likelihood_steps,
-        noise_floor=current_noise_floor(), length_bounds=gp_length_bounds)
+        use_affine_calibration=use_affine_calibration,
+        noise_floor=current_noise_floor(), length_bounds=gp_length_bounds, noise_variances=variances)
 
     def predict(points, virtual_scores):
         inputs = (points - policy_offset) / policy_scale
@@ -1423,10 +1460,11 @@ plot_twin_scores = twin_costs(plot_policies)
 mean, std = predict(plot_policies, plot_twin_scores)
 plot_objective_mean = mean + gain_penalty(plot_policies)
 
-if gp_likelihood_steps and use_gp_correction:
+if gp_likelihood_steps and not gp_only and use_gp_correction:
     signal_std, length_multiplier, noise_std = final_gp_hyperparameters
+    noise_label = 'RMS trial noise std' if gp_heteroscedastic else 'episode noise std'
     print(f'Final GP: signal std={signal_std:.3g}, length multiplier={length_multiplier:.3g}, '
-          f'episode noise std={noise_std:.3g}', flush=True)
+          f'{noise_label}={noise_std:.3g}', flush=True)
 
 
 best_affine = f'kappa={best_policy[0]:.4f}, zeta={best_policy[1]:.4f} deg, ' if use_affine_feedforward else ''
@@ -1485,7 +1523,6 @@ np.savez_compressed(
     policy_offset=policy_offset, policy_scale=policy_scale,
     gain_edge_weight=gain_edge_weight, gain_edge_widths=gain_edge_widths,
     use_integral=use_integral, fixed_ki=fixed_ki,
-    ff_gust_preview=ff_gust_preview, ff_nominal_duty=ff_nominal_duty,
     random_fan=random_fan, random_fan_range=random_fan_range, random_fan_steps=random_fan_steps,
     random_fan_min_jump=random_fan_min_jump, random_fan_min_dwell=random_fan_min_dwell,
     random_fan_time_grid=random_fan_time_grid, random_fan_bank=random_fan_bank,
@@ -1550,23 +1587,28 @@ np.savez_compressed(
     lqr_pulse_weight=lqr_pulse_weight, optimize_r=optimize_r, r_bounds=r_bounds,
     alpha_cost=alpha_cost, pulse_switch_weight=pulse_switch_weight, search_bounds=search_bounds,
     gp_only=gp_only, use_gp_correction=use_gp_correction, update_feedforward=update_feedforward,
-    surrogate_mode=surrogate_mode,
     alpha_gp=alpha_gp, gp_likelihood_steps=gp_likelihood_steps,
     feedforward=feedforward, assimilation_return_weight=assimilation_return_weight,
     gp_hyperparameter_history=gp_hyperparameter_history, final_gp_hyperparameters=final_gp_hyperparameters,
+    gp_heteroscedastic=gp_heteroscedastic,
+    surrogate_mode=surrogate_mode, ff_gust_preview=ff_gust_preview, ff_nominal_duty=ff_nominal_duty,
+    use_affine_calibration=use_affine_calibration,
     gp_noise_floor=gp_noise_floor, gp_noise_floor_factor=gp_noise_floor_factor, gp_length_bounds=gp_length_bounds,
     trial_noise_vars=np.asarray(trial_noise_vars, dtype=float), gp_noise_floor_history=gp_noise_floor_history,
-    gp_hyperparameter_names=['signal_std', 'length_multiplier', 'episode_noise_std'],
+    gp_hyperparameter_names=['signal_std', 'length_multiplier',
+                             'rms_trial_noise_std' if gp_heteroscedastic else 'episode_noise_std'],
     plot_gains=plot_gains, plot_policies=plot_policies, plot_twin_scores=plot_twin_scores,
     surrogate_mean=mean, surrogate_objective_mean=plot_objective_mean, surrogate_std=std,
 )
 print(f'Saved {result_path}')
+print(f'{surrogate_mode} seed {run_seed}: validation cost {validation_costs[0].mean():.1f} (baseline) -> {validation_costs[1].mean():.1f}, '
+      f'per gust {np.round(validation_costs[1], 1).tolist()}', flush=True)
 
 # %% Plots
 fig, ax = plt.subplots(4, 1, figsize=(9, 10))
 trials = np.arange(1, n_trials + 1)
-mode_name = {'rt': 'Reinforcement twinning', 'gp': 'Model-free GP', 'fixed_twin': 'Fixed-twin-assisted GP',
-             'adaptive': 'Adaptive model-based'}[surrogate_mode]
+mode_name = {'rt': 'Reinforcement twinning', 'gp': 'Model-free GP', 'fixed_twin': 'GP + fixed twin',
+             'adaptive': 'Adaptive twin only'}[surrogate_mode]
 ax[0].plot(trials, objective_scores, 'o', label='Tested policy')
 ax[0].plot(trials, np.minimum.accumulate(objective_scores), label='Best so far')
 ax[0].set_xlabel('Plant trial')
