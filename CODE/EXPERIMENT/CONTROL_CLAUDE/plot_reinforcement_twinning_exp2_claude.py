@@ -18,7 +18,7 @@ else:
 
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261210_100822.npz' # 100822# '174701.npz' #171446.npz
 #recording = HERE / 'data' / 'reinforcement_twinning_exp2_20261208_174701.npz' # 100822# '174701.npz' #171446.npz
-recording = HERE / 'data' / '8_twinaveragecost.npz' # _sameDisturbance # 100822# '174701.npz' #171446.npz
+recording = HERE / 'data' / '9_sameDis_long.npz' # _sameDisturbance # 100822# '174701.npz' #171446.npz
 legacy_lift_filter_alpha = 0.5  # New measurement weight for recordings without filter settings.
 calibration_data = None  # Set to a Path to override the calibration data directory.
 calibration_basis = 'lc_reduced'  # Same basis as the bench script.
@@ -835,6 +835,8 @@ else:
 
 
 # %% Figure A - Predicted cost before each trial
+use_affine_calibration = bool(data.get('use_affine_calibration', True))
+
 def replay_training_scores(stage, count, polars, episodes_per_trial):
     """Rebuild the overwritten twin costs on each earlier policy's own fan profile."""
     from collections import deque
@@ -986,6 +988,7 @@ def predictions_before_trials(indices, episodes_per_trial):
                 x[:i], measured[:i], training[:i], lengths, float(data['alpha_gp']),
                 int(data['gp_likelihood_steps']), noise_floor=floor**2 if np.isfinite(floor) else None,
                 length_bounds=tuple(data['gp_length_bounds']),
+                use_affine_calibration=use_affine_calibration,
                 noise_variances=data['trial_noise_vars'][:i] if gp_heteroscedastic else None)
             if not np.allclose(fitted, data['gp_hyperparameter_history'][i], rtol=1e-4, atol=1e-6):
                 return None
@@ -1030,7 +1033,7 @@ if (not gp_only and data['use_gp_correction'] and affine and not optimize_r
         fig, ax = plt.subplots(figsize=(12, 4.5), constrained_layout=True)
         ax.plot(forecast_trials, measured_cost, 'o-', color='#192e42', lw=1, ms=4.8, label='Measured')
         ax.plot(forecast_trials, twin_trend, '--', color='#105991', lw=1.5,
-                label='Calibrated twin in joint fit')
+                label='Calibrated twin in joint fit' if use_affine_calibration else 'Twin without affine calibration')
         ax.plot(forecast_trials, twin_gp, 'o-', color='#b24a1f', lw=1.1, ms=5.5,
                 mfc='white', mew=1.6, label='Twin + GP')
         half_width = 1.96 * predictive_std
